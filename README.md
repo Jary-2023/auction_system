@@ -1,75 +1,122 @@
-# Auction-System
+# 实时竞拍大师
 
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Node.js](https://img.shields.io/badge/Node.js-Backend-brightgreen)](https://nodejs.org/)
-[![React](https://img.shields.io/badge/React-Frontend-blue)](https://reactjs.org/)
-[![WebSockets](https://img.shields.io/badge/WebSockets-Real--time-red)](https://socket.io/)
+面向课程答辩的直播竞拍 MVP，覆盖主播后台、用户端 H5、REST API、WebSocket 实时竞价、Redis 实时态与订单闭环。
 
-A full-stack, real-time auction platform. The backend is powered by Node.js and Express, using Sequelize for database management with PostgreSQL via Supabase and Redis for high-speed caching. The frontend is a single-page application built with React, featuring a live countdown timer and bidding updates through WebSockets (Socket.IO).
+## 核心亮点
 
-## Key Features and Highlights
+- 主播/商家后台：创建竞拍、开始/取消、监控当前价与订单结果
+- 用户端 H5：直播占位区、实时出价、排行榜、倒计时、被超越提醒、结果页
+- 后端核心链路：状态机、幂等键、房间级广播、封顶价成交、自动延时
+- 工程可维护性：服务层拆分、路由分离、缓存抽象、基础单测
 
-- Real-time bidding with WebSockets
-- Live countdown timer for auctions
-- Secure database management with Sequelize and PostgreSQL
-- High-speed caching with Redis
+## 目录结构
 
-## Installation
+- `backend/src/services`: 业务服务与竞拍核心规则
+- `backend/src/routes`: REST API
+- `backend/src/realtime`: Socket.IO 房间与实时广播
+- `frontend/src/components`: 后台和 H5 页面组件
+- `frontend/src/lib`: API、Socket、会话封装
+- `frontend/src/hooks`: 页面无关逻辑
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/username/Auction-System.git
-   ```
+## 本地运行
 
-2. Install dependencies for backend:
-   ```bash
-   cd Auction-System/backend
-   npm install
-   ```
+### 方式一：直接启动
 
-3. Install dependencies for frontend:
-   ```bash
-   cd Auction-System/frontend
-   npm install
-   ```
+```bash
+cd backend
+npm start
+```
 
-## Usage
+```bash
+cd frontend
+npm start
+```
 
-1. Start the backend server:
-   ```bash
-   cd Auction-System/backend
-   npm start
-   ```
+前端默认打开 `http://localhost:3000`，后端运行在 `http://localhost:3001`。
 
-2. Start the frontend application:
-   ```bash
-   cd Auction-System/frontend
-   npm start
-   ```
+### 方式二：Docker Compose
 
-3. Access the application at `http://localhost:3000`
+```bash
+docker compose up --build
+```
 
-## Dependencies
+## 演示账号
 
-- Node.js
-- Express
-- Sequelize
-- PostgreSQL
-- Redis
-- React
-- Socket.IO
+- 后台：用户名 `admin-demo`，身份选择 `主播 / 商家`
+- 用户：任意用户名，身份选择 `竞拍用户`
 
-## Contributing
+登录采用 Mock 账户，但后端仍签发 JWT，并用于 REST 与 WebSocket 鉴权。
 
-Contributions are welcome! To contribute to Auction-System, follow these steps:
+## 竞拍规则
 
-1. Fork the repository
-2. Create a new branch (`git checkout -b feature`)
-3. Make your changes
-4. Commit your changes (`git commit -am 'Add new feature'`)
-5. Push to the branch (`git push origin feature`)
-6. Create a new Pull Request
+- 支持 `0` 元起拍
+- 每次出价必须满足固定加价幅度
+- 达到封顶价立即成交
+- 结束前命中延时窗口自动延长
+- 主播可取消未结束竞拍
+- 无人出价则流拍
 
-## License
+## API 概览
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+### Auth
+
+- `POST /api/auth/login`
+
+### Auctions
+
+- `GET /api/auctions`
+- `POST /api/auctions`
+- `GET /api/auctions/:id`
+- `PATCH /api/auctions/:id`
+- `POST /api/auctions/:id/start`
+- `POST /api/auctions/:id/cancel`
+- `POST /api/auctions/:id/bids`
+- `GET /api/auctions/:id/ranking`
+
+### Orders
+
+- `GET /api/orders`
+- `GET /api/orders/:id`
+- `POST /api/orders/:id/pay`
+
+## WebSocket 事件
+
+- `auction:join`
+- `auction:bid`
+- `auction:update`
+- `auction:ranking`
+- `auction:countdown`
+- `auction:overbid`
+- `auction:extended`
+- `auction:result`
+
+## 压测建议
+
+仓库包含 `docs/load-test.js` 示例脚本，可用作出价接口并发压测雏形。建议在答辩材料中展示：
+
+- 单房间 100+ 并发出价
+- 延时规则触发
+- 幂等键重复提交
+- 房间隔离广播
+
+## AI 使用说明
+
+- AI 用于脚手架、样式初稿、测试样例和文档初稿
+- 架构拆分、状态机、幂等、并发一致性由人工决策和校验
+- 建议答辩时单列“AI 参与边界与人工把控点”
+
+## 已有测试
+
+### 后端
+
+```bash
+cd backend
+npm test
+```
+
+### 前端
+
+```bash
+cd frontend
+npm test -- --watch=false
+```

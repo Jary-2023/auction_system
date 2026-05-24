@@ -1,21 +1,59 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import AuctionList from './components/AuctionList';
-import AuctionDetail from './components/AuctionDetail';
-import CreateAuction from './components/CreateAuction';
+const React = require('react');
+const { BrowserRouter, Navigate, Route, Routes } = require('react-router-dom');
+require('./App.css');
+const LoginPanel = require('./components/LoginPanel');
+const AdminDashboard = require('./components/AdminDashboard');
+const UserRoom = require('./components/UserRoom');
+const { useSession } = require('./hooks/useSession');
+
+function ProtectedRoute({ session, children }) {
+  if (!session) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+}
 
 function App() {
+  const { session, loading, error, signIn, signOut } = useSession();
+
   return (
     <BrowserRouter>
-      <div className="App">
-        <Routes>
-          <Route path="/" element={<AuctionList />} />
-          <Route path="/create" element={<CreateAuction />} />
-          <Route path="/auction/:auctionId" element={<AuctionDetail />} />
-        </Routes>
-      </div>
+      <Routes>
+        <Route
+          path="/login"
+          element={session ? <Navigate to={session.user.role === 'admin' ? '/admin' : '/'} replace /> : (
+            <div className="login-shell">
+              <LoginPanel onLogin={signIn} loading={loading} error={error} />
+            </div>
+          )}
+        />
+        <Route
+          path="/admin"
+          element={(
+            <ProtectedRoute session={session}>
+              <AdminDashboard session={session} onLogout={signOut} />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/room/:auctionId"
+          element={(
+            <ProtectedRoute session={session}>
+              <UserRoom session={session} onLogout={signOut} />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/"
+          element={(
+            <ProtectedRoute session={session}>
+              <UserRoom session={session} onLogout={signOut} />
+            </ProtectedRoute>
+          )}
+        />
+      </Routes>
     </BrowserRouter>
   );
 }
 
-export default App;
+module.exports = App;

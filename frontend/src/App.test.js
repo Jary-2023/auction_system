@@ -1,19 +1,17 @@
-import { render, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import App from './App';
 
-beforeEach(() => {
-  global.fetch = jest.fn().mockResolvedValue({
-    json: async () => [],
-  });
-});
+jest.mock('./hooks/useSession', () => ({
+  useSession: () => ({
+    session: null,
+    loading: false,
+    error: '',
+    signIn: jest.fn(),
+    signOut: jest.fn(),
+  }),
+}));
 
-afterEach(() => {
-  jest.resetAllMocks();
-});
-
-test('renders without crashing', async () => {
+test('renders login entry when there is no session', () => {
   render(<App />);
-  await waitFor(() => {
-    expect(global.fetch).toHaveBeenCalledWith('/api/auctions');
-  });
+  expect(screen.getByText(/登录演示系统/i)).toBeInTheDocument();
 });
