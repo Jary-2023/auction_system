@@ -1,0 +1,13 @@
+{
+  "name": "auction-system-launcher",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Windows launcher for Auction System",
+  "bin": "launcher.js",
+  "scripts": {
+    "build:exe": "pkg launcher.js --targets node20-win-x64 --output ..\\dist\\AuctionSystemLauncher.exe"
+  },
+  "devDependencies": {
+    "pkg": "^5.8.1"
+  }
+}
