@@ -1,0 +1,12 @@
+**/node_modules
+**/build
+**/.cache
+**/coverage
+**/startup.log
+**/.env.local
+**/.env.*.local
+.git
+.gitignore
+dist
+launcher/node_modules
+backend/data

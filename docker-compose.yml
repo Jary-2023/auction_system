@@ -3,32 +3,66 @@ services:
   backend:
     build:
       context: .
-      dockerfile: Dockerfile
-    command: sh -c "cd backend && npm start"
+      dockerfile: backend/Dockerfile
     ports:
       - "3001:3001"
     environment:
+      NODE_ENV: production
       PORT: 3001
+      DATABASE_DIALECT: postgres
+      DATABASE_URL: postgres://auction:auction@postgres:5432/auction_system
+      DB_SYNC_MODE: alter
       REDIS_URL: redis://redis:6379
-      SQLITE_STORAGE: ./data/auction.sqlite
-    volumes:
-      - ./:/app
-    working_dir: /app
+      REDIS_READ_URL: redis://redis:6379
+      REDIS_WRITE_URL: redis://redis:6379
+      LOCAL_CACHE_TTL_MS: 250
     depends_on:
+      - postgres
       - redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/api/ready"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
 
   frontend:
-    image: node:20
-    command: sh -c "cd frontend && npm start"
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
     ports:
       - "3000:3000"
-    volumes:
-      - ./:/app
-    working_dir: /app
+    environment:
+      NODE_ENV: production
+      PORT: 3000
     depends_on:
       - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
 
   redis:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: auction_system
+      POSTGRES_USER: auction
+      POSTGRES_PASSWORD: auction
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

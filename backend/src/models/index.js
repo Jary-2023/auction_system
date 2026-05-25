@@ -13,6 +13,8 @@ const Order = createOrder(sequelize);
 
 AuctionItem.hasMany(Auction, { foreignKey: 'itemId', as: 'auctions' });
 Auction.belongsTo(AuctionItem, { foreignKey: 'itemId', as: 'item' });
+User.hasMany(Auction, { foreignKey: 'sellerId', as: 'ownedAuctions' });
+Auction.belongsTo(User, { foreignKey: 'sellerId', as: 'seller' });
 
 Auction.hasMany(BidRecord, { foreignKey: 'auctionId', as: 'bids' });
 BidRecord.belongsTo(Auction, { foreignKey: 'auctionId', as: 'auction' });

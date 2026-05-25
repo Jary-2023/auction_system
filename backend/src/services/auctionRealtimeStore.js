@@ -10,25 +10,96 @@ function idempotencyKey(auctionId) {
     return `auction:${auctionId}:idempotency`;
 }
 
+function bidWindowKey(auctionId, windowId) {
+    return `auction:${auctionId}:window:${windowId}:bids`;
+}
+
+function normalizeAuctionState(rawState, auction) {
+    if (!rawState) {
+        return {
+            currentPrice: auction.currentPrice,
+            highestBidderId: auction.highestBidderId,
+            lastBidAt: null
+        };
+    }
+
+    return {
+        currentPrice: Number(rawState.currentPrice ?? auction.currentPrice),
+        highestBidderId: rawState.highestBidderId ? Number(rawState.highestBidderId) : null,
+        lastBidAt: rawState.lastBidAt || null
+    };
+}
+
 class AuctionRealtimeStore {
     constructor(cacheService) {
         this.cache = cacheService;
     }
 
     async getAuctionState(auction) {
-        return this.cache.getJson(auctionStateKey(auction.id), {
-            currentPrice: auction.currentPrice,
-            highestBidderId: auction.highestBidderId,
-            ranking: []
-        });
+        if (this.cache.redisEnabled) {
+            const snapshot = await this.cache.getHashAndJson(
+                auctionStateKey(auction.id),
+                rankingKey(auction.id),
+                { localTtlMs: 200 }
+            );
+            const rawState = snapshot.hash || null;
+            const rawRanking = snapshot.json || null;
+            const state = normalizeAuctionState(rawState, auction);
+            const ranking = rawRanking || [];
+
+            return {
+                ...state,
+                ranking
+            };
+        }
+
+        const rawState = await this.cache.getJson(auctionStateKey(auction.id), null);
+        const state = normalizeAuctionState(rawState, auction);
+        const ranking = await this.getRanking(auction.id);
+
+        return {
+            ...state,
+            ranking
+        };
     }
 
     async saveAuctionState(auctionId, state) {
-        await this.cache.setJson(auctionStateKey(auctionId), state);
+        const snapshot = {
+            currentPrice: state.currentPrice,
+            highestBidderId: state.highestBidderId,
+            lastBidAt: state.lastBidAt || null
+        };
+
+        if (this.cache.redisEnabled) {
+            await this.cache.setHashAndJson(
+                auctionStateKey(auctionId),
+                snapshot,
+                rankingKey(auctionId),
+                state.ranking ? state.ranking.slice(0, 10) : undefined
+            );
+            return;
+        }
+
+        await this.cache.setJson(auctionStateKey(auctionId), snapshot);
+        if (state.ranking) {
+            await this.saveRanking(auctionId, state.ranking);
+        }
+    }
+
+    async getRanking(auctionId) {
+        return this.cache.getJson(rankingKey(auctionId), []);
+    }
+
+    async saveRanking(auctionId, ranking) {
+        await this.cache.setJson(rankingKey(auctionId), ranking.slice(0, 10));
     }
 
     async isIdempotent(auctionId, key) {
-        return this.cache.getSetMembership(idempotencyKey(auctionId), key);
+        const found = await this.cache.getSetMembership(idempotencyKey(auctionId), key);
+        if (found) {
+            this.cache.metrics.idempotencyHits += 1;
+        }
+        return found;
     }
 
     async markIdempotent(auctionId, key) {
@@ -36,8 +107,23 @@ class AuctionRealtimeStore {
     }
 
     async withAuctionLock(auctionId, handler) {
-        return this.cache.withLock(`auction:${auctionId}`, handler);
+        return this.cache.withLock(`auction:${auctionId}`, handler, {
+            retries: 10,
+            retryDelayMs: 10
+        });
+    }
+
+    async enqueueWindowBid(auctionId, windowId, payload) {
+        await this.cache.appendJsonItem(bidWindowKey(auctionId, windowId), payload, 60);
+    }
+
+    async readWindowBids(auctionId, windowId) {
+        return this.cache.getJsonList(bidWindowKey(auctionId, windowId));
+    }
+
+    async clearWindowBids(auctionId, windowId) {
+        await this.cache.deleteKey(bidWindowKey(auctionId, windowId));
     }
 }
 
-module.exports = { AuctionRealtimeStore, auctionStateKey, rankingKey };
+module.exports = { AuctionRealtimeStore, auctionStateKey, rankingKey, bidWindowKey };

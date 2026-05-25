@@ -9,6 +9,7 @@ $root = Resolve-Path (Join-Path $exeDir '..')
 
 $backendDir = Join-Path $root 'backend'
 $frontendDir = Join-Path $root 'frontend'
+$redisExe = 'C:\Program Files\Memurai\memurai-cli.exe'
 
 if (-not (Test-Path $backendDir) -or -not (Test-Path $frontendDir)) {
   Write-Host "Cannot find backend/frontend folders."
@@ -18,7 +19,13 @@ if (-not (Test-Path $backendDir) -or -not (Test-Path $frontendDir)) {
 }
 
 Write-Host 'Starting backend...'
-Start-Process -FilePath 'cmd.exe' -ArgumentList '/c npm start' -WorkingDirectory $backendDir
+if (Test-Path $redisExe) {
+  Write-Host 'Redis detected via Memurai. Backend will use redis://127.0.0.1:6379'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList '/c set REDIS_URL=redis://127.0.0.1:6379 && npm start' -WorkingDirectory $backendDir
+} else {
+  Write-Host 'Redis not detected. Backend will run in memory cache mode.'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList '/c npm start' -WorkingDirectory $backendDir
+}
 
 Start-Sleep -Seconds 3
 

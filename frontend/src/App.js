@@ -1,10 +1,11 @@
-const React = require('react');
-const { BrowserRouter, Navigate, Route, Routes } = require('react-router-dom');
-require('./App.css');
-const LoginPanel = require('./components/LoginPanel');
-const AdminDashboard = require('./components/AdminDashboard');
-const UserRoom = require('./components/UserRoom');
-const { useSession } = require('./hooks/useSession');
+import React from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import './App.css';
+import LoginPanel from './components/LoginPanel';
+import AdminDashboard from './components/AdminDashboard';
+import UserRoom from './components/UserRoom';
+import LiveRoomList from './components/LiveRoomList';
+import { useSession } from './hooks/useSession';
 
 function ProtectedRoute({ session, children }) {
   if (!session) {
@@ -28,7 +29,7 @@ function App() {
           )}
         />
         <Route
-          path="/admin"
+          path="/admin/*"
           element={(
             <ProtectedRoute session={session}>
               <AdminDashboard session={session} onLogout={signOut} />
@@ -36,7 +37,7 @@ function App() {
           )}
         />
         <Route
-          path="/room/:auctionId"
+          path="/rooms/:liveRoomId"
           element={(
             <ProtectedRoute session={session}>
               <UserRoom session={session} onLogout={signOut} />
@@ -47,7 +48,7 @@ function App() {
           path="/"
           element={(
             <ProtectedRoute session={session}>
-              <UserRoom session={session} onLogout={signOut} />
+              <LiveRoomList session={session} onLogout={signOut} />
             </ProtectedRoute>
           )}
         />
@@ -56,4 +57,4 @@ function App() {
   );
 }
 
-module.exports = App;
+export default App;

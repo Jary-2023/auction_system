@@ -1,9 +1,9 @@
-const React = require('react');
-const { login } = require('../lib/api');
-const { readSession, writeSession, clearSession } = require('../lib/session');
-const { connectSocket, disconnectSocket } = require('../lib/socket');
+import React from 'react';
+import { login } from '../lib/api';
+import { readSession, writeSession, clearSession } from '../lib/session';
+import { connectSocket, disconnectSocket } from '../lib/socket';
 
-function useSession() {
+export function useSession() {
   const [session, setSession] = React.useState(() => readSession());
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -45,5 +45,3 @@ function useSession() {
     signOut,
   };
 }
-
-module.exports = { useSession };

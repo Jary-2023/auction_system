@@ -13,5 +13,5 @@ jest.mock('./hooks/useSession', () => ({
 
 test('renders login entry when there is no session', () => {
   render(<App />);
-  expect(screen.getByText(/登录演示系统/i)).toBeInTheDocument();
+  expect(screen.getByText(/登录系统/i)).toBeInTheDocument();
 });

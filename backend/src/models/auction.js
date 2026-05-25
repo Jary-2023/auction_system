@@ -2,7 +2,34 @@ const { DataTypes } = require('sequelize');
 const { AUCTION_STATUS } = require('../constants');
 
 module.exports = (sequelize) => sequelize.define('Auction', {
+    liveRoomId: {
+        type: DataTypes.STRING,
+        allowNull: false
+    },
+    liveRoomTitle: {
+        type: DataTypes.STRING,
+        allowNull: false
+    },
+    autoStartNextLotEnabled: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+    },
+    autoStartNextLotDelaySeconds: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 5
+    },
+    lotOrder: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 1
+    },
     itemId: {
+        type: DataTypes.INTEGER,
+        allowNull: false
+    },
+    sellerId: {
         type: DataTypes.INTEGER,
         allowNull: false
     },

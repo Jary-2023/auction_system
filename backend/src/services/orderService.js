@@ -1,5 +1,5 @@
 const { Order } = require('../models');
-const { PAYMENT_STATUS } = require('../constants');
+const { PAYMENT_STATUS, SHIPPING_STATUS } = require('../constants');
 const { HttpError } = require('../utils/httpError');
 
 async function createOrderFromAuction(auction) {
@@ -14,7 +14,12 @@ async function createOrderFromAuction(auction) {
             itemId: auction.itemId,
             buyerId: auction.highestBidderId,
             finalPrice: auction.currentPrice,
-            paymentStatus: PAYMENT_STATUS.PENDING
+            paymentStatus: PAYMENT_STATUS.PENDING,
+            shippingStatus: SHIPPING_STATUS.PENDING,
+            sellerNote: '',
+            receiverName: `买家${auction.highestBidderId}`,
+            receiverPhone: '13800000000',
+            receiverAddress: '示例地址：待商家确认收货信息'
         }
     });
 
@@ -31,7 +36,28 @@ async function payOrder(orderId) {
     return order;
 }
 
+async function updateOrderFulfillment(orderId, payload) {
+    const order = await Order.findByPk(orderId);
+    if (!order) {
+        throw new HttpError(404, 'order not found', 'ORDER_NOT_FOUND');
+    }
+
+    if (payload.shippingStatus && !Object.values(SHIPPING_STATUS).includes(payload.shippingStatus)) {
+        throw new HttpError(400, 'invalid shipping status', 'INVALID_SHIPPING_STATUS');
+    }
+
+    order.shippingStatus = payload.shippingStatus || order.shippingStatus;
+    order.sellerNote = payload.sellerNote ?? order.sellerNote;
+    order.receiverName = payload.receiverName ?? order.receiverName;
+    order.receiverPhone = payload.receiverPhone ?? order.receiverPhone;
+    order.receiverAddress = payload.receiverAddress ?? order.receiverAddress;
+
+    await order.save();
+    return order;
+}
+
 module.exports = {
     createOrderFromAuction,
-    payOrder
+    payOrder,
+    updateOrderFulfillment
 };

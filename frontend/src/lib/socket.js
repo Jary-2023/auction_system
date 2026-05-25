@@ -1,11 +1,12 @@
-const io = require('socket.io-client');
-const { readSession } = require('./session');
+import io from 'socket.io-client';
+import { readSession } from './session';
 
 let socket;
 
 function getSocket() {
   if (!socket) {
-    socket = io('http://localhost:3001', {
+    socket = io('/', {
+      path: '/socket.io',
       autoConnect: false,
       reconnection: true,
       reconnectionAttempts: 5,
@@ -32,7 +33,7 @@ function disconnectSocket() {
   }
 }
 
-module.exports = {
+export {
   getSocket,
   connectSocket,
   disconnectSocket,

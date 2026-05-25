@@ -20,7 +20,7 @@ function clearSession() {
   localStorage.removeItem(STORAGE_KEY);
 }
 
-module.exports = {
+export {
   STORAGE_KEY,
   readSession,
   writeSession,

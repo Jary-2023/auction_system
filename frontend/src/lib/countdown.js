@@ -1,4 +1,4 @@
-function getRemainingMs(endTime, serverTime, remainingMs) {
+function getRemainingMs(_endTime, serverTime, remainingMs) {
   const drift = Date.now() - serverTime;
   return Math.max(0, remainingMs - drift);
 }
@@ -10,7 +10,7 @@ function formatRemaining(ms) {
   return `${minutes}:${seconds}`;
 }
 
-module.exports = {
+export {
   getRemainingMs,
   formatRemaining,
 };

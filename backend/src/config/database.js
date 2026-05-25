@@ -3,7 +3,13 @@ const { Sequelize } = require('sequelize');
 const env = require('./env');
 
 function createSequelize() {
-    if (env.databaseUrl) {
+    const preferPostgres = env.databaseDialect === 'postgres' || Boolean(env.databaseUrl);
+
+    if (preferPostgres) {
+        if (!env.databaseUrl) {
+            throw new Error('DATABASE_URL is required when DATABASE_DIALECT=postgres');
+        }
+
         return new Sequelize(env.databaseUrl, {
             logging: false,
             dialect: 'postgres',

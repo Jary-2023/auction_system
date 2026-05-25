@@ -1,16 +1,19 @@
-const React = require('react');
+import React from 'react';
 
 function LoginPanel({ onLogin, loading, error }) {
-  const [username, setUsername] = React.useState('admin-demo');
+  const [username, setUsername] = React.useState('admin');
   const [role, setRole] = React.useState('admin');
 
   return (
     <section className="auth-card">
-      <div>
-        <p className="eyebrow">实时竞拍大师</p>
-        <h1>登录演示系统</h1>
-        <p className="muted">使用 Mock 账号进入后台或用户端，JWT 与 Socket 会自动建立。</p>
+      <div className="stack gap-sm">
+        <p className="eyebrow">Real-Time Auction</p>
+        <h1>登录系统</h1>
+        <p className="muted">
+          使用账号进入商家后台或用户端。登录成功后会自动建立 JWT 会话，并接入实时竞拍连接。
+        </p>
       </div>
+
       <form
         className="stack gap-md"
         onSubmit={(event) => {
@@ -22,14 +25,17 @@ function LoginPanel({ onLogin, loading, error }) {
           用户名
           <input value={username} onChange={(event) => setUsername(event.target.value)} />
         </label>
+
         <label>
           身份
           <select value={role} onChange={(event) => setRole(event.target.value)}>
-            <option value="admin">主播 / 商家</option>
+            <option value="admin">商家 / 运营</option>
             <option value="user">竞拍用户</option>
           </select>
         </label>
+
         {error ? <p className="error-text">{error}</p> : null}
+
         <button className="primary-button" type="submit" disabled={loading}>
           {loading ? '登录中...' : '进入系统'}
         </button>
@@ -38,4 +44,4 @@ function LoginPanel({ onLogin, loading, error }) {
   );
 }
 
-module.exports = LoginPanel;
+export default LoginPanel;

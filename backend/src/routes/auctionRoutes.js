@@ -1,12 +1,25 @@
 const express = require('express');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 
-function createAuctionRoutes({ auctionService, bidService, realtime }) {
+function createAuctionRoutes(services) {
+    const { auctionService, bidService } = services;
     const router = express.Router();
 
-    router.get('/', async (_req, res, next) => {
+    function getRealtime() {
+        return services.realtime;
+    }
+
+    router.get('/', requireAuth, async (req, res, next) => {
         try {
-            res.json(await auctionService.listAuctions());
+            res.json(await auctionService.listAuctions(req.user));
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    router.get('/live-rooms', requireAuth, async (req, res, next) => {
+        try {
+            res.json(await auctionService.listLiveRooms(req.user));
         } catch (error) {
             next(error);
         }
@@ -14,9 +27,25 @@ function createAuctionRoutes({ auctionService, bidService, realtime }) {
 
     router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
         try {
-            const auction = await auctionService.createAuction(req.body);
-            realtime.broadcastAuctionUpdate(auction);
+            const auction = await auctionService.createAuction(req.body, req.user);
+            getRealtime()?.broadcastAuctionUpdate(auction);
             res.status(201).json(auction);
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    router.get('/live-rooms/:liveRoomId', requireAuth, async (req, res, next) => {
+        try {
+            res.json(await auctionService.getLiveRoom(req.params.liveRoomId, req.user));
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    router.patch('/live-rooms/:liveRoomId', requireAuth, requireAdmin, async (req, res, next) => {
+        try {
+            res.json(await auctionService.updateLiveRoom(req.params.liveRoomId, req.body, req.user));
         } catch (error) {
             next(error);
         }
@@ -32,8 +61,8 @@ function createAuctionRoutes({ auctionService, bidService, realtime }) {
 
     router.patch('/:auctionId', requireAuth, requireAdmin, async (req, res, next) => {
         try {
-            const auction = await auctionService.updateAuction(req.params.auctionId, req.body);
-            realtime.broadcastAuctionUpdate(auction);
+            const auction = await auctionService.updateAuction(req.params.auctionId, req.body, req.user);
+            getRealtime()?.broadcastAuctionUpdate(auction);
             res.json(auction);
         } catch (error) {
             next(error);
@@ -42,8 +71,8 @@ function createAuctionRoutes({ auctionService, bidService, realtime }) {
 
     router.post('/:auctionId/start', requireAuth, requireAdmin, async (req, res, next) => {
         try {
-            const auction = await auctionService.startAuction(req.params.auctionId);
-            realtime.broadcastAuctionUpdate(auction);
+            const auction = await auctionService.startAuction(req.params.auctionId, req.user);
+            getRealtime()?.broadcastAuctionUpdate(auction);
             res.json(auction);
         } catch (error) {
             next(error);
@@ -52,9 +81,9 @@ function createAuctionRoutes({ auctionService, bidService, realtime }) {
 
     router.post('/:auctionId/cancel', requireAuth, requireAdmin, async (req, res, next) => {
         try {
-            const auction = await auctionService.cancelAuction(req.params.auctionId);
-            realtime.broadcastAuctionUpdate(auction);
-            realtime.broadcastAuctionResult(auction);
+            const auction = await auctionService.cancelAuction(req.params.auctionId, req.user);
+            getRealtime()?.broadcastAuctionUpdate(auction);
+            getRealtime()?.broadcastAuctionResult(auction);
             res.json(auction);
         } catch (error) {
             next(error);
@@ -69,7 +98,6 @@ function createAuctionRoutes({ auctionService, bidService, realtime }) {
                 idempotencyKey: req.body.idempotencyKey,
                 user: req.user
             });
-            await realtime.broadcastBidOutcome(result);
             res.json(result);
         } catch (error) {
             next(error);

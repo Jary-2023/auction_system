@@ -1,7 +1,7 @@
 const express = require('express');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { Order } = require('../models');
-const { payOrder } = require('../services/orderService');
+const { payOrder, updateOrderFulfillment } = require('../services/orderService');
 const { HttpError } = require('../utils/httpError');
 
 function createOrderRoutes({ auctionService }) {
@@ -30,6 +30,14 @@ function createOrderRoutes({ auctionService }) {
     router.post('/:orderId/pay', requireAuth, async (req, res, next) => {
         try {
             res.json(await payOrder(req.params.orderId));
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    router.patch('/:orderId/fulfillment', requireAuth, requireAdmin, async (req, res, next) => {
+        try {
+            res.json(await updateOrderFulfillment(req.params.orderId, req.body || {}));
         } catch (error) {
             next(error);
         }

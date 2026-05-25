@@ -1,10 +1,67 @@
-require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
+const dotenv = require('dotenv');
+
+const backendRoot = path.resolve(__dirname, '..', '..');
+const nodeEnv = process.env.NODE_ENV || 'development';
+
+[
+    '.env',
+    `.env.${nodeEnv}`,
+    '.env.local',
+    `.env.${nodeEnv}.local`
+].forEach((filename) => {
+    const fullPath = path.join(backendRoot, filename);
+    if (fs.existsSync(fullPath)) {
+        dotenv.config({ path: fullPath, override: true });
+    }
+});
+
+function parseInteger(value, fallback) {
+    const parsed = parseInt(value || '', 10);
+    return Number.isNaN(parsed) ? fallback : parsed;
+}
+
+function parseString(value, fallback = '') {
+    if (typeof value !== 'string') {
+        return fallback;
+    }
+    return value.trim();
+}
+
+function resolveDatabaseSyncMode() {
+    if (process.env.DB_SYNC_MODE) {
+        return process.env.DB_SYNC_MODE;
+    }
+
+    if (nodeEnv === 'production') {
+        return 'none';
+    }
+
+    if ((process.env.DATABASE_DIALECT || '') === 'sqlite' || !process.env.DATABASE_URL) {
+        return process.env.SQLITE_ALTER_SYNC === 'true' ? 'alter' : 'safe-sync';
+    }
+
+    return 'alter';
+}
 
 module.exports = {
-    port: parseInt(process.env.PORT || '3001', 10),
-    databaseUrl: process.env.DATABASE_URL || '',
-    redisUrl: process.env.REDIS_URL || '',
-    jwtSecret: process.env.JWT_SECRET || 'auction-master-secret',
-    corsOrigin: process.env.CORS_ORIGIN || '*',
-    sqliteStorage: process.env.SQLITE_STORAGE || './data/auction.sqlite'
+    nodeEnv,
+    isDevelopment: nodeEnv === 'development',
+    isTest: nodeEnv === 'test',
+    isProduction: nodeEnv === 'production',
+    port: parseInteger(process.env.PORT, 3001),
+    databaseUrl: parseString(process.env.DATABASE_URL),
+    databaseDialect: parseString(process.env.DATABASE_DIALECT),
+    databaseSyncMode: resolveDatabaseSyncMode(),
+    redisUrl: parseString(process.env.REDIS_URL),
+    redisReadUrl: parseString(process.env.REDIS_READ_URL || process.env.REDIS_URL),
+    redisWriteUrl: parseString(process.env.REDIS_WRITE_URL || process.env.REDIS_URL),
+    redisPubSubUrl: parseString(process.env.REDIS_PUBSUB_URL || process.env.REDIS_URL),
+    localCacheTtlMs: parseInteger(process.env.LOCAL_CACHE_TTL_MS, 250),
+    socketAdapterEnabled: process.env.SOCKET_REDIS_ADAPTER === 'true',
+    jwtSecret: parseString(process.env.JWT_SECRET, 'auction-master-secret'),
+    corsOrigin: parseString(process.env.CORS_ORIGIN, '*'),
+    sqliteStorage: parseString(process.env.SQLITE_STORAGE, './data/auction.sqlite'),
+    sqliteAlterSync: process.env.SQLITE_ALTER_SYNC === 'true'
 };
