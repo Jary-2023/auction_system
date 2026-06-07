@@ -1,5 +1,4 @@
-$ErrorActionPreference = 'Stop'
-
+[CmdletBinding()]
 param(
     [string]$BaseUrl = 'http://127.0.0.1:3010',
     [string]$Username = 'root',
@@ -10,6 +9,8 @@ param(
     [string]$SmtpAccount,
     [string]$SmtpToken
 )
+
+$ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($SmtpServer) -or [string]::IsNullOrWhiteSpace($SmtpAccount) -or [string]::IsNullOrWhiteSpace($SmtpToken)) {
     throw 'SMTPServer, SmtpAccount and SmtpToken are required.'
