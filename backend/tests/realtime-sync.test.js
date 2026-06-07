@@ -58,3 +58,28 @@ test('bumpVersion increments monotonically', async () => {
     assert.equal(first.version, 1);
     assert.equal(second.version, 2);
 });
+
+test('buildResyncSnapshot records resync metadata and returns reconnect snapshot', async () => {
+    const syncService = new RealtimeSyncService(createRealtimeStoreDouble(), createCacheServiceDouble());
+    const snapshot = await syncService.buildResyncSnapshot({
+        id: 9,
+        title: 'R',
+        status: 'ACTIVE',
+        currentPrice: 180,
+        highestBidderId: 7,
+        endTime: new Date(Date.now() + 60_000).toISOString(),
+        startTime: new Date().toISOString(),
+        resultMessage: '',
+        incrementAmount: 10,
+        ceilingPrice: 1000,
+        startingPrice: 100,
+        item: { name: 'x' },
+        ranking: []
+    });
+
+    const counters = syncService.getEventCounters();
+    assert.equal(snapshot.type, 'snapshot');
+    assert.equal(counters.resyncRequestCount, 1);
+    assert.equal(counters.resyncSuccessCount, 1);
+    assert.equal(counters.reconnectSnapshotCount, 1);
+});

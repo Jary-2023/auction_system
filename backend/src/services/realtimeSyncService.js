@@ -1,4 +1,5 @@
 const { AUCTION_STATUS } = require('../constants');
+const env = require('../config/env');
 
 function syncStateKey(auctionId) {
     return `auction:${auctionId}:sync-meta`;
@@ -8,20 +9,28 @@ function defaultSyncMeta() {
     return {
         version: 0,
         lastBroadcastAt: null,
-        lastSnapshotAt: null
+        lastSnapshotAt: null,
+        lastResyncAt: null
     };
 }
 
 class RealtimeSyncService {
-    constructor(realtimeStore, cacheService) {
+    constructor(realtimeStore, cacheService, alertService = null) {
         this.realtimeStore = realtimeStore;
         this.cacheService = cacheService;
+        this.alertService = alertService;
         this.eventCounters = {
             snapshotCount: 0,
             deltaEventCount: 0,
             reconnectSnapshotCount: 0,
             outOfOrderDrops: 0,
-            windowSettlementCount: 0
+            windowSettlementCount: 0,
+            resyncRequestCount: 0,
+            resyncSuccessCount: 0,
+            resyncFailureCount: 0,
+            silentRecoverCount: 0,
+            versionGapCount: 0,
+            alertTriggeredCount: 0
         };
     }
 
@@ -75,6 +84,30 @@ class RealtimeSyncService {
         this.eventCounters.outOfOrderDrops += 1;
     }
 
+    countResyncRequest() {
+        this.eventCounters.resyncRequestCount += 1;
+    }
+
+    countResyncSuccess() {
+        this.eventCounters.resyncSuccessCount += 1;
+    }
+
+    countResyncFailure() {
+        this.eventCounters.resyncFailureCount += 1;
+    }
+
+    countSilentRecover() {
+        this.eventCounters.silentRecoverCount += 1;
+    }
+
+    countVersionGap() {
+        this.eventCounters.versionGapCount += 1;
+    }
+
+    countAlertTriggered() {
+        this.eventCounters.alertTriggeredCount += 1;
+    }
+
     async buildSnapshot(auction, options = {}) {
         const state = await this.realtimeStore.getAuctionState(auction);
         const meta = await this.markSnapshot(auction.id, Boolean(options.reconnect));
@@ -97,15 +130,92 @@ class RealtimeSyncService {
                 startingPrice: Number(auction.startingPrice || 0),
                 item: auction.item || null
             },
-            ranking: (state.ranking || []).slice(0, 10),
+            ranking: (state.ranking || []).slice(0, 5),
+            recentBids: (state.ranking || [])
+                .slice(0, 5)
+                .map((entry) => ({
+                    userId: entry.userId,
+                    username: entry.username,
+                    displayName: entry.displayName,
+                    bidPrice: Number(entry.bidPrice),
+                    bidAt: entry.bidAt,
+                    rank: entry.rank
+                })),
             countdown: {
                 endTime: auction.endTime,
                 remainingMs: Math.max(0, new Date(auction.endTime).getTime() - Date.now()),
                 serverTime: Date.now()
             },
             myBidState: options.myBidState || null,
-            windowState: options.windowState || null
+            windowState: options.windowState || null,
+            sync: {
+                gapResyncThreshold: Number(env.realtimeGapResyncThreshold || 1),
+                silentResyncMs: Number(env.realtimeSilentResyncMs || 12_000)
+            }
         };
+    }
+
+    buildResyncRequired(auctionId, currentVersion, payload = {}) {
+        this.countDeltaEvent();
+        if (payload.reason === 'version_gap') {
+            this.countVersionGap();
+        }
+        if (payload.reason === 'silent_timeout') {
+            this.countSilentRecover();
+        }
+        return {
+            type: 'resync_required',
+            auctionId: String(auctionId),
+            version: Number(currentVersion || 0),
+            expectedVersion: Number(payload.expectedVersion || 0),
+            receivedVersion: Number(payload.receivedVersion || 0),
+            reason: payload.reason || 'manual_resync',
+            serverTime: Date.now()
+        };
+    }
+
+    async buildResyncSnapshot(auction, options = {}) {
+        this.countResyncRequest();
+        try {
+            const snapshot = await this.buildSnapshot(auction, {
+                ...options,
+                reconnect: true
+            });
+            const currentMeta = await this.getSyncMeta(auction.id);
+            const nextMeta = {
+                ...currentMeta,
+                lastResyncAt: Date.now()
+            };
+            await this.setSyncMeta(auction.id, nextMeta);
+            this.countResyncSuccess();
+            return snapshot;
+        } catch (error) {
+            this.countResyncFailure();
+            throw error;
+        }
+    }
+
+    async reportVersionGap(auctionId, payload = {}) {
+        this.countVersionGap();
+        const result = await this.alertService?.trigger?.({
+            scope: 'auction_sync',
+            severity: 'warn',
+            type: 'version_gap',
+            resourceId: auctionId,
+            title: `拍卖 ${auctionId} 实时版本出现跳跃`,
+            description: `expected=${payload.expectedVersion || 0}, received=${payload.receivedVersion || 0}`,
+            content: [
+                `auctionId: ${auctionId}`,
+                `expectedVersion: ${payload.expectedVersion || 0}`,
+                `receivedVersion: ${payload.receivedVersion || 0}`,
+                `socketId: ${payload.socketId || ''}`,
+                `userId: ${payload.userId || ''}`
+            ].join('\n')
+        });
+        if (result && !result.throttled) {
+            this.countAlertTriggered();
+        }
+        return result;
     }
 
     buildPriceChanged(auctionId, version, currentPrice, highestBidderId) {
@@ -126,7 +236,7 @@ class RealtimeSyncService {
             type: 'ranking_changed',
             auctionId: String(auctionId),
             version,
-            ranking: (ranking || []).slice(0, 10),
+            ranking: (ranking || []).slice(0, 5),
             serverTime: Date.now()
         };
     }
@@ -172,6 +282,7 @@ class RealtimeSyncService {
             auctionId: String(auctionId),
             version,
             serverTime: Date.now(),
+            recentBids: (payload.recentBids || []).slice(0, 5),
             ...payload
         };
     }
@@ -186,6 +297,7 @@ class RealtimeSyncService {
             accepted: payload.accepted || null,
             outbidBids: payload.outbidBids || [],
             invalidBids: payload.invalidBids || [],
+            recentBids: (payload.recentBids || []).slice(0, 5),
             serverTime: Date.now()
         };
     }
