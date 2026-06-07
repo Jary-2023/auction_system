@@ -104,6 +104,8 @@ class LiveRoomService {
         if (this.cacheService) {
             return this.cacheService.getOrLoadJson(liveRoomListKey(`${cacheScope}:${options.uploadableOnly ? 'uploadable' : 'all'}`), async () => this.listLiveRoomsFromDb(user, options), {
                 ttlSeconds: 15,
+                staleTtlSeconds: 20,
+                cacheNull: false,
                 useLocalCache: true
             });
         }
@@ -163,6 +165,9 @@ class LiveRoomService {
                 return this.getLiveRoomFromDb(liveRoomId, user);
             }, {
                 ttlSeconds: 15,
+                staleTtlSeconds: 20,
+                nullTtlSeconds: 5,
+                cacheNull: true,
                 useLocalCache: true
             });
 

@@ -13,6 +13,7 @@ class CacheService {
         this.memory = new Map();
         this.localLocks = new Map();
         this.inflightLoads = new Map();
+        this.activeRebuilds = 0;
         this.metrics = {
             bidSuccess: 0,
             bidRequests: 0,
@@ -30,6 +31,12 @@ class CacheService {
             idempotencyHits: 0,
             cacheRebuildHits: 0,
             cacheRebuildMisses: 0,
+            cacheStaleHits: 0,
+            cacheNullHits: 0,
+            cacheRebuildWaits: 0,
+            cacheRebuildRejected: 0,
+            dbFallbackTotal: 0,
+            dbFallbackRejected: 0,
             bidProcessingMsTotal: 0,
             bidProcessingMsMax: 0,
             bidInFlight: 0,
@@ -41,6 +48,145 @@ class CacheService {
         this.writeClient = null;
         this.isClosing = false;
         this.isClosed = false;
+    }
+
+    buildManagedEnvelope(value, options = {}) {
+        const baseTtlSeconds = Number(options.ttlSeconds || 0);
+        const nullTtlSeconds = Number(options.nullTtlSeconds ?? env.cacheNullTtlSeconds);
+        const staleTtlSeconds = Number(options.staleTtlSeconds ?? env.cacheStaleTtlSeconds);
+        const isNull = value === null || value === undefined;
+        const ttlSeconds = isNull ? nullTtlSeconds : baseTtlSeconds;
+        const ttlMs = this.resolveTtlMs(ttlSeconds, {
+            jitterRatio: options.jitterRatio
+        });
+        const freshUntil = Date.now() + ttlMs;
+
+        return {
+            __cacheEnvelope: true,
+            isNull,
+            data: isNull ? null : value,
+            freshUntil,
+            staleUntil: freshUntil + Math.max(0, staleTtlSeconds * 1000)
+        };
+    }
+
+    isManagedEnvelope(value) {
+        return Boolean(value && typeof value === 'object' && value.__cacheEnvelope);
+    }
+
+    resolveTtlMs(ttlSeconds, options = {}) {
+        const numericTtlSeconds = Number(ttlSeconds || 0);
+        if (!numericTtlSeconds) {
+            return env.localCacheTtlMs;
+        }
+
+        const jitterRatio = Math.max(0, Number(options.jitterRatio ?? env.cacheTtlJitterRatio) || 0);
+        const baseMs = numericTtlSeconds * 1000;
+        const jitterMs = jitterRatio ? Math.floor(Math.random() * baseMs * jitterRatio) : 0;
+        return baseMs + jitterMs;
+    }
+
+    async readManagedEnvelope(key, options = {}) {
+        const useLocalCache = options.useLocalCache !== false;
+        const localValue = useLocalCache ? this.getLocalEntry(key) : null;
+        if (this.isManagedEnvelope(localValue)) {
+            return localValue;
+        }
+
+        if (!this.redisEnabled) {
+            return null;
+        }
+
+        this.metrics.cacheReads += 1;
+        this.metrics.redisReads += 1;
+        const payload = await this.getReadClient(options).get(key);
+        if (!payload) {
+            return null;
+        }
+
+        const parsed = JSON.parse(payload);
+        if (!this.isManagedEnvelope(parsed)) {
+            return null;
+        }
+
+        if (useLocalCache) {
+            const localTtlMs = Math.max(0, parsed.staleUntil - Date.now());
+            if (localTtlMs > 0) {
+                this.setLocalEntry(key, parsed, localTtlMs);
+            }
+        }
+
+        return parsed;
+    }
+
+    async writeManagedEnvelope(key, envelope, options = {}) {
+        const localTtlMs = Math.max(0, envelope.staleUntil - Date.now());
+        if (this.redisEnabled) {
+            this.metrics.cacheWrites += 1;
+            this.metrics.redisWrites += 1;
+            await this.writeClient.set(key, JSON.stringify(envelope), {
+                PX: Math.max(1, envelope.staleUntil - Date.now())
+            });
+        }
+
+        if (options.useLocalCache !== false && localTtlMs > 0) {
+            this.setLocalEntry(key, envelope, localTtlMs);
+        } else if (options.useLocalCache !== false && localTtlMs <= 0) {
+            this.memory.delete(key);
+        }
+    }
+
+    normalizeManagedHit(envelope) {
+        return envelope.isNull ? null : envelope.data;
+    }
+
+    async tryReturnManagedValueOrStale(key, options = {}) {
+        const envelope = await this.readManagedEnvelope(key, options);
+        if (!envelope) {
+            return {
+                status: 'miss',
+                value: null,
+                envelope: null
+            };
+        }
+
+        if (envelope.freshUntil > Date.now()) {
+            if (envelope.isNull) {
+                this.metrics.cacheNullHits += 1;
+            } else {
+                this.metrics.cacheRebuildHits += 1;
+            }
+            return {
+                status: 'fresh',
+                value: this.normalizeManagedHit(envelope),
+                envelope
+            };
+        }
+
+        if (envelope.staleUntil > Date.now()) {
+            if (options.allowStale === false) {
+                return {
+                    status: 'miss',
+                    value: null,
+                    envelope
+                };
+            }
+            this.metrics.cacheStaleHits += 1;
+            if (envelope.isNull) {
+                this.metrics.cacheNullHits += 1;
+            }
+            return {
+                status: 'stale',
+                value: this.normalizeManagedHit(envelope),
+                envelope
+            };
+        }
+
+        return {
+            status: 'miss',
+            value: null,
+            envelope: null
+        };
     }
 
     getReadClient(options = {}) {
@@ -392,41 +538,95 @@ class CacheService {
     }
 
     async getOrLoadJson(key, loader, options = {}) {
-        const cached = await this.getJson(key, null, options);
-        if (cached !== null && cached !== undefined) {
-            this.metrics.cacheRebuildHits += 1;
-            return cached;
+        const managedState = await this.tryReturnManagedValueOrStale(key, options);
+        if (managedState.status === 'fresh') {
+            return managedState.value;
+        }
+
+        const inflightKey = `load:${key}`;
+        if (managedState.status === 'stale') {
+            this.scheduleManagedRefresh(key, loader, options, managedState.envelope, inflightKey);
+            return managedState.value;
         }
 
         this.metrics.cacheRebuildMisses += 1;
-        const inflightKey = `load:${key}`;
         if (this.inflightLoads.has(inflightKey)) {
+            this.metrics.cacheRebuildWaits += 1;
             return this.inflightLoads.get(inflightKey);
         }
 
-        const task = this.withLock(`rebuild:${key}`, async () => {
-            const secondCheck = await this.getJson(key, null, {
-                ...options,
-                preferPrimary: true
-            });
-            if (secondCheck !== null && secondCheck !== undefined) {
-                return secondCheck;
-            }
-
-            const value = await loader();
-            if (value !== null && value !== undefined) {
-                await this.setJson(key, value, options.ttlSeconds);
-            }
-            return value;
-        }, {
-            retries: options.lockRetries ?? 3,
-            retryDelayMs: options.lockRetryDelayMs ?? 20
-        }).finally(() => {
+        const task = this.rebuildManagedValue(key, loader, options, inflightKey).finally(() => {
             this.inflightLoads.delete(inflightKey);
         });
 
         this.inflightLoads.set(inflightKey, task);
         return task;
+    }
+
+    scheduleManagedRefresh(key, loader, options, staleEnvelope, inflightKey) {
+        if (this.inflightLoads.has(inflightKey)) {
+            return;
+        }
+
+        const refreshTask = this.rebuildManagedValue(key, loader, options, inflightKey, {
+            staleEnvelope,
+            returnStaleOnThrottle: true
+        }).finally(() => {
+            this.inflightLoads.delete(inflightKey);
+        });
+
+        this.inflightLoads.set(inflightKey, refreshTask);
+        refreshTask.catch(() => null);
+    }
+
+    async rebuildManagedValue(key, loader, options, inflightKey, fallback = {}) {
+        const maxConcurrentRebuilds = Number(options.rebuildConcurrencyLimit ?? env.cacheRebuildMaxConcurrency);
+        if (maxConcurrentRebuilds > 0 && this.activeRebuilds >= maxConcurrentRebuilds) {
+            this.metrics.cacheRebuildRejected += 1;
+            this.metrics.dbFallbackRejected += 1;
+            if (fallback.returnStaleOnThrottle && fallback.staleEnvelope) {
+                return this.normalizeManagedHit(fallback.staleEnvelope);
+            }
+            if (options.rebuildRejectOnThrottle !== false) {
+                return null;
+            }
+            await this.delay(Number(options.rebuildRetryDelayMs ?? env.cacheRebuildRetryDelayMs));
+            const retried = await this.tryReturnManagedValueOrStale(key, {
+                ...options,
+                preferPrimary: true,
+                allowStale: true
+            });
+            if (retried.status === 'fresh' || retried.status === 'stale') {
+                return retried.value;
+            }
+        }
+
+        this.activeRebuilds += 1;
+        this.metrics.dbFallbackTotal += 1;
+        try {
+            return await this.withLock(`rebuild:${key}`, async () => {
+                const secondCheck = await this.tryReturnManagedValueOrStale(key, {
+                    ...options,
+                    preferPrimary: true,
+                    allowStale: false
+                });
+                if (secondCheck.status === 'fresh' || secondCheck.status === 'stale') {
+                    return secondCheck.value;
+                }
+
+                const loadedValue = await loader();
+                if (loadedValue !== null && loadedValue !== undefined || options.cacheNull) {
+                    const envelope = this.buildManagedEnvelope(loadedValue, options);
+                    await this.writeManagedEnvelope(key, envelope, options);
+                }
+                return loadedValue ?? null;
+            }, {
+                retries: options.lockRetries ?? 3,
+                retryDelayMs: options.lockRetryDelayMs ?? 20
+            });
+        } finally {
+            this.activeRebuilds = Math.max(0, this.activeRebuilds - 1);
+        }
     }
 
     async delay(ms) {
@@ -515,6 +715,7 @@ class CacheService {
                     readWriteSeparated: env.redisReadUrl !== env.redisWriteUrl
                 }
                 : null,
+            activeRebuilds: this.activeRebuilds,
             inflightLoadCount: this.inflightLoads.size,
             localLockCount: this.localLocks.size,
             memoryKeyCount: this.memory.size

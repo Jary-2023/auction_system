@@ -265,6 +265,9 @@ class AuctionService {
             return this.enrichAuctionState(auction);
         }, {
             ttlSeconds: 15,
+            staleTtlSeconds: 20,
+            nullTtlSeconds: 5,
+            cacheNull: true,
             useLocalCache: true
         });
 
@@ -292,6 +295,8 @@ class AuctionService {
             return state.ranking || [];
         }, {
             ttlSeconds: 10,
+            staleTtlSeconds: 8,
+            cacheNull: false,
             useLocalCache: true
         });
     }

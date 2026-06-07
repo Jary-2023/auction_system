@@ -14,8 +14,12 @@ function createRealtimeStub() {
     return {
         updates: [],
         results: [],
+        statuses: [],
         async broadcastAuctionUpdate(auction) {
             this.updates.push(auction.id);
+        },
+        async broadcastStatusChanged(auction) {
+            this.statuses.push(auction.id);
         },
         async broadcastAuctionResult(auction) {
             this.results.push(auction.id);
