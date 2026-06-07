@@ -8,7 +8,7 @@ const { CacheService } = require('../src/services/cacheService');
 const { AuctionRealtimeStore } = require('../src/services/auctionRealtimeStore');
 const { RealtimeSyncService } = require('../src/services/realtimeSyncService');
 const { AuctionService } = require('../src/services/auctionService');
-const { AUCTION_STATUS } = require('../src/constants');
+const { AUCTION_STATUS, USER_ROLES } = require('../src/constants');
 
 function createRealtimeStub() {
     return {
@@ -32,10 +32,12 @@ async function createAuctionFixture({
     autoStartNextLotDelaySeconds,
     status,
     itemName,
+    durationMinutes = 30,
     startOffsetMs = -1000,
     endOffsetMs = 60_000
 }) {
     const item = await AuctionItem.create({
+        sellerId,
         name: itemName,
         imageUrl: '',
         description: `${itemName} description`
@@ -55,6 +57,7 @@ async function createAuctionFixture({
         ceilingPrice: 1000,
         startTime: new Date(Date.now() + startOffsetMs),
         endTime: new Date(Date.now() + endOffsetMs),
+        durationMinutes,
         extensionSeconds: 15,
         extensionTriggerSeconds: 20,
         status,
@@ -75,13 +78,15 @@ async function buildTestContext() {
     const seller = await User.create({
         username: `seller_${Date.now()}_${Math.random()}`,
         displayName: 'Seller',
-        role: 'admin'
+        role: USER_ROLES.MERCHANT_ADMIN,
+        sellerDepositPaid: true,
+        sellerDepositAmount: 50000
     });
 
     const buyer = await User.create({
         username: `buyer_${Date.now()}_${Math.random()}`,
         displayName: 'Buyer',
-        role: 'user'
+        role: USER_ROLES.USER
     });
 
     return {
@@ -223,6 +228,40 @@ test('does not auto start next lot when live room switch is disabled', { concurr
     assert.equal(finishedAuction.status, AUCTION_STATUS.SOLD);
     assert.equal(untouchedNextAuction.status, AUCTION_STATUS.SCHEDULED);
     assert.equal(context.realtime.updates.includes(nextAuction.id), false);
+
+    context.auctionService.shutdown();
+    await context.cacheService.disconnect();
+});
+
+test('startAuction resets endTime based on durationMinutes from the actual start time', { concurrency: false }, async () => {
+    const context = await buildTestContext();
+    const liveRoomId = `room-duration-${Date.now()}`;
+
+    const auction = await createAuctionFixture({
+        sellerId: context.seller.id,
+        liveRoomId,
+        liveRoomTitle: 'Duration Room',
+        lotOrder: 1,
+        autoStartNextLotEnabled: false,
+        autoStartNextLotDelaySeconds: 0,
+        status: AUCTION_STATUS.SCHEDULED,
+        itemName: 'Duration Lot',
+        durationMinutes: 2,
+        startOffsetMs: -24 * 60 * 60 * 1000,
+        endOffsetMs: -24 * 60 * 60 * 1000 + 60_000
+    });
+
+    const startedBefore = Date.now();
+    const started = await context.auctionService.startAuction(auction.id, context.seller);
+    const startedAfter = Date.now();
+
+    const actualStartMs = new Date(started.startTime).getTime();
+    const actualEndMs = new Date(started.endTime).getTime();
+    const actualDurationMs = actualEndMs - actualStartMs;
+
+    assert.equal(started.status, AUCTION_STATUS.ACTIVE);
+    assert.ok(actualStartMs >= startedBefore && actualStartMs <= startedAfter + 1000);
+    assert.ok(Math.abs(actualDurationMs - (2 * 60 * 1000)) <= 2000, `expected about 120000ms, got ${actualDurationMs}`);
 
     context.auctionService.shutdown();
     await context.cacheService.disconnect();

@@ -12,6 +12,7 @@ class CacheService {
     constructor() {
         this.memory = new Map();
         this.localLocks = new Map();
+        this.inflightLoads = new Map();
         this.metrics = {
             bidSuccess: 0,
             bidRequests: 0,
@@ -27,6 +28,8 @@ class CacheService {
             redisReads: 0,
             redisWrites: 0,
             idempotencyHits: 0,
+            cacheRebuildHits: 0,
+            cacheRebuildMisses: 0,
             bidProcessingMsTotal: 0,
             bidProcessingMsMax: 0,
             bidInFlight: 0,
@@ -36,6 +39,15 @@ class CacheService {
         this.redisEnabled = false;
         this.readClient = null;
         this.writeClient = null;
+        this.isClosing = false;
+        this.isClosed = false;
+    }
+
+    getReadClient(options = {}) {
+        if (options.preferPrimary && this.writeClient) {
+            return this.writeClient;
+        }
+        return this.readClient || this.writeClient;
     }
 
     incrementFailureCode(code) {
@@ -44,6 +56,8 @@ class CacheService {
     }
 
     async connect() {
+        this.isClosing = false;
+        this.isClosed = false;
         if (!env.redisReadUrl || !env.redisWriteUrl) {
             return;
         }
@@ -72,12 +86,15 @@ class CacheService {
     }
 
     async disconnect() {
+        this.isClosing = true;
         if (this.readClient) {
             await this.readClient.quit();
         }
         if (this.writeClient && this.writeClient !== this.readClient) {
             await this.writeClient.quit();
         }
+        this.redisEnabled = false;
+        this.isClosed = true;
     }
 
     getLocalEntry(key) {
@@ -118,7 +135,7 @@ class CacheService {
 
         if (this.redisEnabled) {
             this.metrics.redisReads += 1;
-            const value = await this.readClient.get(key);
+            const value = await this.getReadClient(options).get(key);
             const parsed = value ? JSON.parse(value) : fallback;
             if (useLocalCache && parsed !== null && parsed !== undefined) {
                 this.setLocalEntry(key, parsed, localTtlMs);
@@ -162,11 +179,11 @@ class CacheService {
         this.setLocalEntry(key, next, ttlSeconds ? ttlSeconds * 1000 : env.localCacheTtlMs);
     }
 
-    async getJsonList(key) {
+    async getJsonList(key, options = {}) {
         this.metrics.cacheReads += 1;
         if (this.redisEnabled) {
             this.metrics.redisReads += 1;
-            const values = await this.readClient.lRange(key, 0, -1);
+            const values = await this.getReadClient(options).lRange(key, 0, -1);
             return values.map((item) => JSON.parse(item));
         }
 
@@ -178,10 +195,25 @@ class CacheService {
         if (this.redisEnabled) {
             this.metrics.redisWrites += 1;
             await this.writeClient.del(key);
+            this.memory.delete(key);
             return;
         }
 
         this.memory.delete(key);
+    }
+
+    async deleteKeys(keys) {
+        const uniqueKeys = Array.from(new Set((keys || []).filter(Boolean)));
+        if (!uniqueKeys.length) {
+            return;
+        }
+
+        uniqueKeys.forEach((key) => this.memory.delete(key));
+
+        if (this.redisEnabled) {
+            this.metrics.redisWrites += uniqueKeys.length;
+            await this.writeClient.del(uniqueKeys);
+        }
     }
 
     async setIfAbsent(key, value, ttlMs) {
@@ -223,7 +255,7 @@ class CacheService {
 
         if (this.redisEnabled) {
             this.metrics.redisReads += 1;
-            const value = await this.readClient.hGetAll(key);
+            const value = await this.getReadClient(options).hGetAll(key);
             const normalized = Object.keys(value).length ? value : null;
             if (useLocalCache && normalized) {
                 this.setLocalEntry(key, normalized, localTtlMs);
@@ -266,7 +298,7 @@ class CacheService {
         if (this.redisEnabled) {
             this.metrics.cacheReads += 2;
             this.metrics.redisReads += 2;
-            const results = await this.readClient
+            const results = await this.getReadClient(options)
                 .multi()
                 .hGetAll(hashKey)
                 .get(jsonKey)
@@ -318,10 +350,10 @@ class CacheService {
         }
     }
 
-    async getSetMembership(key, value) {
+    async getSetMembership(key, value, options = {}) {
         if (this.redisEnabled) {
             this.metrics.redisReads += 1;
-            const found = await this.readClient.sIsMember(key, value);
+            const found = await this.getReadClient(options).sIsMember(key, value);
             return Boolean(found);
         }
         const set = this.memory.get(key);
@@ -343,6 +375,60 @@ class CacheService {
         this.memory.set(key, set);
     }
 
+    async incrementCounter(key, ttlSeconds, options = {}) {
+        if (this.redisEnabled) {
+            this.metrics.redisWrites += 1;
+            const client = this.writeClient;
+            const current = await client.incr(key);
+            if (ttlSeconds && current === 1) {
+                await client.expire(key, ttlSeconds);
+            }
+            return Number(current);
+        }
+
+        const current = Number(this.getLocalEntry(key) || 0) + 1;
+        this.setLocalEntry(key, current, ttlSeconds ? ttlSeconds * 1000 : env.localCacheTtlMs);
+        return current;
+    }
+
+    async getOrLoadJson(key, loader, options = {}) {
+        const cached = await this.getJson(key, null, options);
+        if (cached !== null && cached !== undefined) {
+            this.metrics.cacheRebuildHits += 1;
+            return cached;
+        }
+
+        this.metrics.cacheRebuildMisses += 1;
+        const inflightKey = `load:${key}`;
+        if (this.inflightLoads.has(inflightKey)) {
+            return this.inflightLoads.get(inflightKey);
+        }
+
+        const task = this.withLock(`rebuild:${key}`, async () => {
+            const secondCheck = await this.getJson(key, null, {
+                ...options,
+                preferPrimary: true
+            });
+            if (secondCheck !== null && secondCheck !== undefined) {
+                return secondCheck;
+            }
+
+            const value = await loader();
+            if (value !== null && value !== undefined) {
+                await this.setJson(key, value, options.ttlSeconds);
+            }
+            return value;
+        }, {
+            retries: options.lockRetries ?? 3,
+            retryDelayMs: options.lockRetryDelayMs ?? 20
+        }).finally(() => {
+            this.inflightLoads.delete(inflightKey);
+        });
+
+        this.inflightLoads.set(inflightKey, task);
+        return task;
+    }
+
     async delay(ms) {
         await new Promise((resolve) => setTimeout(resolve, ms));
     }
@@ -354,6 +440,10 @@ class CacheService {
         const retryDelayMs = options.retryDelayMs ?? 10;
 
         if (this.redisEnabled) {
+            if (this.isClosing || this.isClosed) {
+                return handler();
+            }
+
             for (let attempt = 0; attempt <= retries; attempt += 1) {
                 const acquired = await this.writeClient.set(lockKey, token, { NX: true, EX: 5 });
                 if (acquired) {
@@ -361,10 +451,18 @@ class CacheService {
                     try {
                         return await handler();
                     } finally {
-                        await this.writeClient.eval(RELEASE_LOCK_SCRIPT, {
-                            keys: [lockKey],
-                            arguments: [token]
-                        });
+                        try {
+                            if (!this.isClosing && !this.isClosed) {
+                                await this.writeClient.eval(RELEASE_LOCK_SCRIPT, {
+                                    keys: [lockKey],
+                                    arguments: [token]
+                                });
+                            }
+                        } catch (error) {
+                            if (error?.name !== 'ClientClosedError') {
+                                throw error;
+                            }
+                        }
                     }
                 }
 
@@ -417,6 +515,7 @@ class CacheService {
                     readWriteSeparated: env.redisReadUrl !== env.redisWriteUrl
                 }
                 : null,
+            inflightLoadCount: this.inflightLoads.size,
             localLockCount: this.localLocks.size,
             memoryKeyCount: this.memory.size
         };
