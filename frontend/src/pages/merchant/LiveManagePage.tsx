@@ -1197,6 +1197,15 @@ export function LiveManagePage() {
             <div className="flex items-center gap-5 border-b border-border-soft pb-3">
               <button type="button" onClick={() => setInteractionTab('comments')} className={`text-sm ${interactionTab === 'comments' ? 'text-text-main' : 'text-text-muted'}`}>实时评论</button>
               <button type="button" onClick={() => setInteractionTab('bids')} className={`text-sm ${interactionTab === 'bids' ? 'text-text-main' : 'text-text-muted'}`}>拍品动态</button>
+              <AppButton
+                variant="secondary"
+                className="h-9 px-4"
+                disabled={sendingAssistantComment || !currentAuction || !selectedRoom}
+                onClick={() => void handleSendAssistantComment()}
+              >
+                <MessageSquareText className="h-4 w-4" />
+                {sendingAssistantComment ? '写入中...' : '给助手说'}
+              </AppButton>
               <div className="ml-auto flex items-center gap-4 text-xs text-text-muted">
                 <span>在线 {selectedRoom?.realtime?.onlineCount ?? 0}</span>
                 <span>点赞 {selectedRoom?.realtime?.likes ?? 0}</span>
@@ -1261,15 +1270,6 @@ export function LiveManagePage() {
                 >
                   {assistantListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                   {assistantListening ? '关闭麦克风' : '打开麦克风'}
-                </AppButton>
-                <AppButton
-                  variant="secondary"
-                  className="h-11 px-5"
-                  disabled={sendingAssistantComment || !currentAuction || !selectedRoom}
-                  onClick={() => void handleSendAssistantComment()}
-                >
-                  <MessageSquareText className="h-4 w-4" />
-                  {sendingAssistantComment ? '写入中...' : '给助手说'}
                 </AppButton>
               </div>
               {assistantSpeechDraft ? <div className="text-xs text-text-muted">{assistantSpeechDraft}</div> : null}

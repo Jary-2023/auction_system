@@ -22,6 +22,38 @@ const { createIpProtectionMiddleware } = require('./middleware/ipProtection');
 const env = require('./config/env');
 const { sequelize } = require('./models');
 
+function toPrometheusMetrics(sections = {}) {
+    const lines = [];
+    const appendValue = (name, value) => {
+        if (typeof value !== 'number' || Number.isNaN(value)) {
+            return;
+        }
+        lines.push(`${name} ${value}`);
+    };
+    const sanitize = (value) => String(value).replace(/[^a-zA-Z0-9_]/g, '_');
+
+    Object.entries(sections).forEach(([sectionName, value]) => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+            return;
+        }
+        Object.entries(value).forEach(([key, innerValue]) => {
+            if (typeof innerValue === 'number' && Number.isFinite(innerValue)) {
+                appendValue(`auction_${sanitize(sectionName)}_${sanitize(key)}`, innerValue);
+                return;
+            }
+            if (innerValue && typeof innerValue === 'object' && !Array.isArray(innerValue)) {
+                Object.entries(innerValue).forEach(([nestedKey, nestedValue]) => {
+                    if (typeof nestedValue === 'number' && Number.isFinite(nestedValue)) {
+                        appendValue(`auction_${sanitize(sectionName)}_${sanitize(key)}_${sanitize(nestedKey)}`, nestedValue);
+                    }
+                });
+            }
+        });
+    });
+
+    return `${lines.join('\n')}\n`;
+}
+
 function createApp(services) {
     const app = express();
     app.use((req, res, next) => {
@@ -63,7 +95,15 @@ function createApp(services) {
                 dialect: sequelize.getDialect(),
                 syncMode: sequelize.getDialect() === 'sqlite'
                     ? (env.sqliteAlterSync ? 'alter' : 'safe-sync')
-                    : 'alter'
+                    : 'alter',
+                writerConfigured: env.databaseWriterUrl || null,
+                readerConfigured: env.databaseReaderUrl || null,
+                readWriteSeparated: Boolean(env.databaseWriterUrl && env.databaseReaderUrl && env.databaseWriterUrl !== env.databaseReaderUrl),
+                replicaLagMs: env.databaseReplicaLagMs,
+                degradedMode: env.databaseDegradedMode,
+                failoverInProgress: env.databaseFailoverInProgress,
+                lastFailoverAt: env.databaseLastFailoverAt || null,
+                lastFailoverReason: env.databaseLastFailoverReason || null
             },
             cache: {
                 mode: metrics.cacheMode,
@@ -96,6 +136,29 @@ function createApp(services) {
                 }))
             }
         });
+    });
+
+    app.get('/api/metrics', (_req, res) => {
+        const cacheMetrics = services.cacheService.getMetricsSnapshot();
+        const syncMetrics = services.syncService?.getEventCounters?.() || {};
+        const alertStatus = services.alertService?.getStatusSnapshot?.() || {};
+        const payload = toPrometheusMetrics({
+            cache: cacheMetrics,
+            sync: syncMetrics,
+            alerting: {
+                configured: alertStatus.configured ? 1 : 0,
+                hasReceiver: alertStatus.hasReceiver ? 1 : 0,
+                cooldownMs: Number(alertStatus.cooldownMs || 0)
+            },
+            database: {
+                replicaLagMs: Number(env.databaseReplicaLagMs || 0),
+                degradedMode: env.databaseDegradedMode ? 1 : 0,
+                failoverInProgress: env.databaseFailoverInProgress ? 1 : 0,
+                readWriteSeparated: env.databaseWriterUrl && env.databaseReaderUrl && env.databaseWriterUrl !== env.databaseReaderUrl ? 1 : 0
+            }
+        });
+        res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+        res.send(payload);
     });
 
     app.get('/api/ready', (_req, res) => {
