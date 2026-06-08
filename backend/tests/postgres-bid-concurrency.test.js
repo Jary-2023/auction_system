@@ -163,3 +163,40 @@ test('postgres: concurrent bids in the same window settle to one winner and one 
 
     await cleanupContext(context);
 });
+
+test('postgres: same-price concurrent bids in the same window respect first-arrival ordering', { concurrency: false }, async () => {
+    const context = await buildContext();
+
+    const first = await context.bidService.placeBid({
+        auctionId: context.auction.id,
+        bidPrice: 1200,
+        idempotencyKey: `pg_same_price_first_${Date.now()}`,
+        user: { id: context.bidderA.id }
+    });
+    const second = await context.bidService.placeBid({
+        auctionId: context.auction.id,
+        bidPrice: 1200,
+        idempotencyKey: `pg_same_price_second_${Date.now()}`,
+        user: { id: context.bidderB.id }
+    });
+
+    assert.equal(first.type, 'pending');
+    assert.equal(second.type, 'pending');
+    assert.equal(first.windowId, second.windowId);
+
+    await context.bidService.processWindow(context.auction.id, first.windowId);
+
+    const latestAuction = await models.Auction.findByPk(context.auction.id);
+    const bids = await models.BidRecord.findAll({ where: { auctionId: context.auction.id } });
+    const holdA = await models.BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: context.bidderA.id } });
+    const holdB = await models.BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: context.bidderB.id } });
+
+    assert.equal(Number(latestAuction.currentPrice), 1200);
+    assert.equal(Number(latestAuction.highestBidderId), Number(context.bidderA.id));
+    assert.equal(bids.length, 1);
+    assert.equal(Number(bids[0].userId), Number(context.bidderA.id));
+    assert.equal(holdA.status, 'FROZEN');
+    assert.ok(!holdB || holdB.status !== 'FROZEN');
+
+    await cleanupContext(context);
+});

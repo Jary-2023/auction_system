@@ -26,11 +26,27 @@ async function preparePostgresTestDatabase() {
     const modelsPath = path.resolve(__dirname, '../../src/models');
     const databasePath = path.resolve(__dirname, '../../src/config/database');
     const schemaIntegrityPath = path.resolve(__dirname, '../../src/services/schemaIntegrityService');
+    const paymentIdempotencyPath = path.resolve(__dirname, '../../src/services/paymentIdempotencyService');
+    const accountServicePath = path.resolve(__dirname, '../../src/services/accountService');
+    const orderServicePath = path.resolve(__dirname, '../../src/services/orderService');
+    const bidServicePath = path.resolve(__dirname, '../../src/services/bidService');
+    const bidDepositHoldServicePath = path.resolve(__dirname, '../../src/services/bidDepositHoldService');
+    const auctionRealtimeStorePath = path.resolve(__dirname, '../../src/services/auctionRealtimeStore');
+    const auctionServicePath = path.resolve(__dirname, '../../src/services/auctionService');
+    const realtimeSyncServicePath = path.resolve(__dirname, '../../src/services/realtimeSyncService');
 
     clearModule(modelsPath);
     clearModule(databasePath);
     clearModule(schemaIntegrityPath);
     clearModule(migrateCorePath);
+    clearModule(paymentIdempotencyPath);
+    clearModule(accountServicePath);
+    clearModule(orderServicePath);
+    clearModule(bidServicePath);
+    clearModule(bidDepositHoldServicePath);
+    clearModule(auctionRealtimeStorePath);
+    clearModule(auctionServicePath);
+    clearModule(realtimeSyncServicePath);
 
     const { runMigrations } = require(migrateCorePath);
     const { sequelize } = require(modelsPath);
