@@ -123,3 +123,31 @@ test('payment post-action queue uses staged retry backoff from design doc', asyn
         Date.now = originalNow;
     }
 });
+
+test('payment post-action DLQ items can be replayed back into the main queue', async () => {
+    const cacheService = new CacheService();
+    const queue = new PaymentPostActionQueueService(cacheService, {
+        async ['order.payment.post_actions']() {
+            throw new Error('failed');
+        }
+    });
+
+    await cacheService.appendJsonItem('queue:payment:post-actions:dlq', {
+        type: 'order.payment.post_actions',
+        dedupeKey: 'order_payment_post_actions:4',
+        payload: { orderId: 4 },
+        attempts: 5,
+        lastError: 'failed'
+    }, 60);
+
+    const replayed = await queue.replayDlqItem(0);
+    const dlqItems = await queue.listDlqItems();
+    const queuedItems = await cacheService.getJsonList('queue:payment:post-actions');
+    const dedupeState = await cacheService.getJson('queue:payment:post-actions:dedupe:order_payment_post_actions:4');
+
+    assert.equal(replayed.accepted, true);
+    assert.equal(dlqItems.length, 0);
+    assert.equal(queuedItems.length, 1);
+    assert.equal(queuedItems[0].dedupeKey, 'order_payment_post_actions:4');
+    assert.equal(dedupeState.status, 'queued');
+});

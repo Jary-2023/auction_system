@@ -90,6 +90,31 @@ function createAdminRoutes(services = {}) {
         }
     });
 
+    router.get('/ops/payment-post-actions/dlq', requireAuth, requirePlatformAdmin, async (_req, res, next) => {
+        try {
+            const items = await services.paymentPostActionQueueService?.listDlqItems?.() || [];
+            res.json({
+                ok: true,
+                count: items.length,
+                items
+            });
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    router.post('/ops/payment-post-actions/dlq/:index/replay', requireAuth, requirePlatformAdmin, async (req, res, next) => {
+        try {
+            const result = await services.paymentPostActionQueueService?.replayDlqItem?.(req.params.index);
+            res.json({
+                ok: true,
+                result
+            });
+        } catch (error) {
+            next(error);
+        }
+    });
+
     return router;
 }
 

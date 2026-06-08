@@ -234,6 +234,57 @@ class PaymentPostActionQueueService {
         }, DEFAULT_TTL_SECONDS);
     }
 
+    async listDlqItems() {
+        if (this.usePg && this.pgQueue?.listDlqItems) {
+            return this.pgQueue.listDlqItems(DEFAULT_QUEUE_NAME);
+        }
+        return this.cacheService.getJsonList(DEFAULT_DLQ_KEY, {
+            preferPrimary: true,
+            useLocalCache: false
+        });
+    }
+
+    async replayDlqItem(index) {
+        if (this.usePg && this.pgQueue?.replayDlqItem) {
+            const replayed = await this.pgQueue.replayDlqItem(DEFAULT_QUEUE_NAME, index);
+            this.syncPgMetrics();
+            return replayed;
+        }
+
+        const items = await this.listDlqItems();
+        const normalizedIndex = Number(index);
+        if (!Number.isInteger(normalizedIndex) || normalizedIndex < 0 || normalizedIndex >= items.length) {
+            throw new Error('PAYMENT_POST_ACTION_DLQ_ITEM_NOT_FOUND');
+        }
+
+        const target = items[normalizedIndex];
+        const remaining = items.filter((_item, itemIndex) => itemIndex !== normalizedIndex);
+        await this.cacheService.deleteKey(DEFAULT_DLQ_KEY);
+        for (const item of remaining) {
+            // eslint-disable-next-line no-await-in-loop
+            await this.cacheService.appendJsonItem(DEFAULT_DLQ_KEY, item, DEFAULT_TTL_SECONDS);
+        }
+        await this.cacheService.setJson(this.buildDedupeKey(target.dedupeKey), {
+            status: 'queued',
+            type: target.type,
+            dedupeKey: target.dedupeKey,
+            replayedAt: new Date().toISOString()
+        }, DEFAULT_TTL_SECONDS);
+        await this.cacheService.appendJsonItem(DEFAULT_QUEUE_KEY, {
+            type: target.type,
+            dedupeKey: target.dedupeKey,
+            payload: target.payload || {},
+            attempts: 0,
+            nextVisibleAt: 0,
+            createdAt: new Date().toISOString(),
+            lastError: null
+        }, DEFAULT_TTL_SECONDS);
+        return {
+            accepted: true,
+            replayedItem: target
+        };
+    }
+
     syncPgMetrics() {
         if (!this.pgQueue) {
             return;

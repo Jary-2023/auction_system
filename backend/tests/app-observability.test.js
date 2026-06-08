@@ -124,6 +124,21 @@ function createServices() {
                     retried: 1,
                     dlq: 0
                 };
+            },
+            async listDlqItems() {
+                return [{
+                    type: 'order.payment.post_actions',
+                    dedupeKey: 'order_payment_post_actions:1',
+                    payload: { orderId: 1 },
+                    attempts: 5,
+                    lastError: 'failed'
+                }];
+            },
+            async replayDlqItem(index) {
+                return {
+                    accepted: true,
+                    replayedIndex: Number(index)
+                };
             }
         },
         realtime: {
@@ -290,6 +305,67 @@ test('platform admin can trigger cache failover recovery from ops endpoint', asy
         assert.equal(payload.ok, true);
         assert.equal(payload.recovery.reason, 'manual_test');
         assert.deepEqual(payload.recovery.auctionIds, [11]);
+    } finally {
+        User.findByPk = originalFindByPk;
+    }
+});
+
+test('platform admin can inspect payment post action dlq items', async () => {
+    const originalFindByPk = User.findByPk;
+    User.findByPk = async () => ({
+        id: 1,
+        username: 'platform-admin',
+        role: 'platform_admin',
+        displayName: 'Platform Admin',
+        accountStatus: 'ACTIVE'
+    });
+
+    try {
+        const token = signToken({ id: 1, username: 'platform-admin', role: 'platform_admin' }, env.jwtSecret);
+        const app = createApp(createServices());
+        const response = await request(app, '/api/admin/ops/payment-post-actions/dlq', {
+            headers: {
+                Authorization: `Bearer ${token}`
+            }
+        });
+
+        assert.equal(response.status, 200);
+        const payload = JSON.parse(response.body);
+        assert.equal(payload.ok, true);
+        assert.equal(payload.count, 1);
+        assert.equal(payload.items[0].dedupeKey, 'order_payment_post_actions:1');
+    } finally {
+        User.findByPk = originalFindByPk;
+    }
+});
+
+test('platform admin can replay a dlq item through ops endpoint', async () => {
+    const originalFindByPk = User.findByPk;
+    User.findByPk = async () => ({
+        id: 1,
+        username: 'platform-admin',
+        role: 'platform_admin',
+        displayName: 'Platform Admin',
+        accountStatus: 'ACTIVE'
+    });
+
+    try {
+        const token = signToken({ id: 1, username: 'platform-admin', role: 'platform_admin' }, env.jwtSecret);
+        const app = createApp(createServices());
+        const response = await request(app, '/api/admin/ops/payment-post-actions/dlq/0/replay', {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({})
+        });
+
+        assert.equal(response.status, 200);
+        const payload = JSON.parse(response.body);
+        assert.equal(payload.ok, true);
+        assert.equal(payload.result.accepted, true);
+        assert.equal(payload.result.replayedIndex, 0);
     } finally {
         User.findByPk = originalFindByPk;
     }
