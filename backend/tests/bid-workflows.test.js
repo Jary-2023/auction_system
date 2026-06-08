@@ -189,3 +189,36 @@ test('bid workflow: rejects bid over ceiling price', { concurrency: false }, asy
     context.auctionService.shutdown();
     await context.cacheService.disconnect();
 });
+
+test('bid workflow: successful bid within last 3 minutes extends auction end time', { concurrency: false }, async () => {
+    const context = await buildContext();
+    const originalEndTime = new Date(Date.now() + 120_000);
+
+    await context.auction.update({
+        endTime: originalEndTime,
+        extensionSeconds: 10,
+        extensionTriggerSeconds: 20,
+        status: AUCTION_STATUS.ACTIVE
+    });
+
+    const result = await context.bidService.placeBid({
+        auctionId: context.auction.id,
+        bidPrice: 100,
+        idempotencyKey: `extend_${Date.now()}`,
+        user: { id: context.bidder.id }
+    });
+
+    await settleWindow(context, result);
+
+    const updatedAuction = await Auction.findByPk(context.auction.id);
+    assert.ok(updatedAuction);
+    assert.equal(updatedAuction.status, AUCTION_STATUS.EXTENDED);
+    assert.equal(
+        new Date(updatedAuction.endTime).getTime(),
+        originalEndTime.getTime() + 10_000
+    );
+
+    context.bidService.shutdown();
+    context.auctionService.shutdown();
+    await context.cacheService.disconnect();
+});
