@@ -8,6 +8,16 @@ end
 return 0
 `;
 
+const PRIMARY_READ_KEY_PATTERNS = [
+    /^auction:\d+:state$/,
+    /^auction:\d+:window:[^:]+:bids$/,
+    /^auction:\d+:idempotency$/,
+    /^auction:\d+:sync-meta$/,
+    /^paytoken:/,
+    /^queue:payment:post-actions/,
+    /^cache:invalidation:queue$/
+];
+
 class CacheService {
     constructor() {
         this.memory = new Map();
@@ -227,9 +237,14 @@ class CacheService {
         const replicaLagMs = Number(env.redisReplicaLagMs || 0);
         const replicaLagThresholdMs = Math.max(0, Number(env.redisReplicaLagThresholdMs || 0));
         const shouldFallbackToPrimary = replicaLagThresholdMs > 0 && replicaLagMs > replicaLagThresholdMs;
-        if (options.preferPrimary && writeClient) {
+        const resolvedOptions = this.resolveReadOptions(key, options);
+        if (resolvedOptions.preferPrimary && writeClient) {
             this.metrics.redisPrimaryReads += 1;
-            this.metrics.redisForcedPrimaryReads = Number(this.metrics.redisForcedPrimaryReads || 0) + 1;
+            if (options.preferPrimary) {
+                this.metrics.redisForcedPrimaryReads = Number(this.metrics.redisForcedPrimaryReads || 0) + 1;
+            } else if (resolvedOptions.autoPreferPrimary) {
+                this.metrics.redisAutoPrimaryReads = Number(this.metrics.redisAutoPrimaryReads || 0) + 1;
+            }
             return writeClient;
         }
         if (shouldFallbackToPrimary && writeClient) {
@@ -243,6 +258,20 @@ class CacheService {
             this.metrics.redisReplicaReads += 1;
         }
         return readClient || writeClient;
+    }
+
+    resolveReadOptions(key = '', options = {}) {
+        const autoPreferPrimary = this.shouldPreferPrimaryForKey(key);
+        return {
+            ...options,
+            preferPrimary: Boolean(options.preferPrimary || autoPreferPrimary),
+            autoPreferPrimary
+        };
+    }
+
+    shouldPreferPrimaryForKey(key = '') {
+        const normalizedKey = String(key || '');
+        return PRIMARY_READ_KEY_PATTERNS.some((pattern) => pattern.test(normalizedKey));
     }
 
     getWriteClient(key = '') {

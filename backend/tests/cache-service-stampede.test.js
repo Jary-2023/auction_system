@@ -149,3 +149,31 @@ test('clearLocalCache removes local entries and records clear reason', async () 
     assert.equal(metrics.localCacheClears, 1);
     assert.equal(metrics.lastLocalCacheClearReason, 'db_failover_recovery');
 });
+
+test('critical redis keys are automatically routed to primary reads', () => {
+    const cacheService = new CacheService();
+
+    assert.equal(cacheService.shouldPreferPrimaryForKey('auction:11:state'), true);
+    assert.equal(cacheService.shouldPreferPrimaryForKey('auction:11:sync-meta'), true);
+    assert.equal(cacheService.shouldPreferPrimaryForKey('auction:11:window:22:bids'), true);
+    assert.equal(cacheService.shouldPreferPrimaryForKey('auction:11:idempotency'), true);
+    assert.equal(cacheService.shouldPreferPrimaryForKey('paytoken:abc'), true);
+    assert.equal(cacheService.shouldPreferPrimaryForKey('queue:payment:post-actions'), true);
+    assert.equal(cacheService.shouldPreferPrimaryForKey('live-room:11:online'), false);
+    assert.equal(cacheService.shouldPreferPrimaryForKey('auction:metrics:11:likes'), false);
+});
+
+test('resolveReadOptions enables preferPrimary for critical keys without caller opt-in', () => {
+    const cacheService = new CacheService();
+
+    const critical = cacheService.resolveReadOptions('auction:11:state', {});
+    const nonCritical = cacheService.resolveReadOptions('live-room:11:online', {});
+    const explicit = cacheService.resolveReadOptions('live-room:11:online', { preferPrimary: true });
+
+    assert.equal(critical.preferPrimary, true);
+    assert.equal(critical.autoPreferPrimary, true);
+    assert.equal(nonCritical.preferPrimary, false);
+    assert.equal(nonCritical.autoPreferPrimary, false);
+    assert.equal(explicit.preferPrimary, true);
+    assert.equal(explicit.autoPreferPrimary, false);
+});
