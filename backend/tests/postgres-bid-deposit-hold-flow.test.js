@@ -7,6 +7,7 @@ let sequelize;
 let models;
 let services;
 let constants;
+let bidServiceModule;
 
 function createRealtimeStub() {
     return {
@@ -31,6 +32,7 @@ test.before(async () => {
         payOrder: require('../src/services/orderService').payOrder,
         forfeitOrderDeposit: require('../src/services/adminService').forfeitOrderDeposit
     };
+    bidServiceModule = require('../src/services/bidService');
     constants = require('../src/constants');
 });
 
@@ -122,6 +124,7 @@ async function cleanupContext(context) {
     context.bidService.shutdown();
     context.auctionService.shutdown();
     context.paymentIdempotencyService.shutdown();
+    await new Promise((resolve) => setTimeout(resolve, Number(bidServiceModule?.BROADCAST_BUFFER_MS || 25) + 10));
     await context.cacheService.disconnect();
 }
 
@@ -211,4 +214,116 @@ test('postgres: admin can forfeit frozen bid deposit for defaulted order', { con
     assert.ok(forfeitLedger);
 
     await cleanupContext(context);
+});
+
+test('postgres: outbid switches frozen deposit from previous leader to new leader exactly once', { concurrency: false }, async () => {
+    const context = await buildContext();
+
+    const challenger = await models.User.create({
+        username: `pg_challenger_${Date.now()}_${Math.random()}`,
+        displayName: 'PG Challenger',
+        role: constants.USER_ROLES.USER,
+        bidDepositBalance: 5000
+    });
+
+    const first = await context.bidService.placeBid({
+        auctionId: context.auction.id,
+        bidPrice: 1000,
+        idempotencyKey: `pg_switch_lead_first_${Date.now()}`,
+        user: { id: context.buyer.id }
+    });
+    await context.bidService.processWindow(first.auctionId, first.windowId);
+
+    const second = await context.bidService.placeBid({
+        auctionId: context.auction.id,
+        bidPrice: 1050,
+        idempotencyKey: `pg_switch_lead_second_${Date.now()}`,
+        user: { id: challenger.id }
+    });
+    await context.bidService.processWindow(second.auctionId, second.windowId);
+
+    const originalBuyer = await models.User.findByPk(context.buyer.id);
+    const nextLeader = await models.User.findByPk(challenger.id);
+    const originalBuyerHold = await models.BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: context.buyer.id } });
+    const nextLeaderHold = await models.BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: challenger.id } });
+    const originalBuyerReleases = await models.DepositLedger.findAll({ where: { userId: context.buyer.id, type: 'release' } });
+    const nextLeaderFreezes = await models.DepositLedger.findAll({ where: { userId: challenger.id, type: 'freeze' } });
+
+    assert.equal(Number(originalBuyer.bidDepositFrozenAmount), 0);
+    assert.equal(Number(originalBuyer.bidDepositBalance), 5000);
+    assert.equal(originalBuyerHold.status, 'RELEASED');
+    assert.equal(originalBuyerReleases.length, 1);
+
+    assert.equal(Number(nextLeader.bidDepositFrozenAmount), 73.5);
+    assert.equal(Number(nextLeader.bidDepositBalance), 4926.5);
+    assert.equal(nextLeaderHold.status, 'FROZEN');
+    assert.equal(Number(nextLeaderHold.amount), 73.5);
+    assert.equal(nextLeaderFreezes.length, 1);
+
+    await cleanupContext(context);
+});
+
+test('postgres: expired order forfeits deposit only once across repeated pay attempts', { concurrency: false }, async () => {
+    const context = await buildContext();
+    try {
+        const result = await context.bidService.placeBid({
+            auctionId: context.auction.id,
+            bidPrice: 5000,
+            idempotencyKey: `pg_expired_forfeit_${Date.now()}`,
+            user: { id: context.buyer.id }
+        });
+        await context.bidService.processWindow(result.auctionId, result.windowId);
+
+        const expiredCreatedAt = new Date(Date.now() - (25 * 60 * 60 * 1000));
+        await models.Order.update({
+            createdAt: expiredCreatedAt,
+            updatedAt: new Date()
+        }, {
+            where: { auctionId: context.auction.id },
+            silent: true
+        });
+
+        const order = await models.Order.findOne({ where: { auctionId: context.auction.id } });
+
+        const firstPaymentToken = await context.paymentIdempotencyService.issueToken({
+            businessType: 'order_pay',
+            businessKey: `pg_expired_order_pay_first:${order.id}`,
+            userId: context.buyer.id,
+            amount: Number(order.finalPrice || 0)
+        });
+        const secondPaymentToken = await context.paymentIdempotencyService.issueToken({
+            businessType: 'order_pay',
+            businessKey: `pg_expired_order_pay_second:${order.id}`,
+            userId: context.buyer.id,
+            amount: Number(order.finalPrice || 0)
+        });
+
+        const assertExpiredOrNotPayable = (error) => {
+            assert.ok(error);
+            assert.match(String(error.code || ''), /ORDER_PAYMENT_EXPIRED|ORDER_NOT_PAYABLE/);
+            return true;
+        };
+
+        await assert.rejects(
+            () => services.payOrder(order.id, context.buyer, firstPaymentToken.token, context.paymentIdempotencyService),
+            assertExpiredOrNotPayable
+        );
+        await assert.rejects(
+            () => services.payOrder(order.id, context.buyer, secondPaymentToken.token, context.paymentIdempotencyService),
+            assertExpiredOrNotPayable
+        );
+
+        const buyer = await models.User.findByPk(context.buyer.id);
+        const hold = await models.BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: context.buyer.id } });
+        const forfeitLedgers = await models.DepositLedger.findAll({ where: { userId: context.buyer.id, type: 'forfeit' } });
+        const reloadedOrder = await models.Order.findByPk(order.id);
+
+        assert.equal(reloadedOrder.paymentStatus, constants.PAYMENT_STATUS.CANCELLED);
+        assert.equal(hold.status, 'FORFEITED');
+        assert.equal(forfeitLedgers.length, 1);
+        assert.equal(Number(buyer.bidDepositFrozenAmount), 0);
+        assert.equal(Number(buyer.bidDepositBalance), 4650);
+    } finally {
+        await cleanupContext(context);
+    }
 });

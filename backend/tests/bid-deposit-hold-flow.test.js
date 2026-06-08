@@ -213,3 +213,115 @@ test('admin can forfeit frozen bid deposit for defaulted order', { concurrency: 
 
     await cleanupContext(context);
 });
+
+test('outbid switches frozen deposit from previous leader to new leader exactly once', { concurrency: false }, async () => {
+    const context = await buildContext();
+
+    const challenger = await User.create({
+        username: `challenger_${Date.now()}_${Math.random()}`,
+        displayName: 'Challenger',
+        role: USER_ROLES.USER,
+        bidDepositBalance: 5000
+    });
+
+    const first = await context.bidService.placeBid({
+        auctionId: context.auction.id,
+        bidPrice: 1000,
+        idempotencyKey: `switch_lead_first_${Date.now()}`,
+        user: { id: context.buyer.id }
+    });
+    await context.bidService.processWindow(first.auctionId, first.windowId);
+
+    const second = await context.bidService.placeBid({
+        auctionId: context.auction.id,
+        bidPrice: 1050,
+        idempotencyKey: `switch_lead_second_${Date.now()}`,
+        user: { id: challenger.id }
+    });
+    await context.bidService.processWindow(second.auctionId, second.windowId);
+
+    const originalBuyer = await User.findByPk(context.buyer.id);
+    const nextLeader = await User.findByPk(challenger.id);
+    const originalBuyerHold = await BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: context.buyer.id } });
+    const nextLeaderHold = await BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: challenger.id } });
+    const originalBuyerReleases = await DepositLedger.findAll({ where: { userId: context.buyer.id, type: 'release' } });
+    const nextLeaderFreezes = await DepositLedger.findAll({ where: { userId: challenger.id, type: 'freeze' } });
+
+    assert.equal(Number(originalBuyer.bidDepositFrozenAmount), 0);
+    assert.equal(Number(originalBuyer.bidDepositBalance), 5000);
+    assert.equal(originalBuyerHold.status, 'RELEASED');
+    assert.equal(originalBuyerReleases.length, 1);
+
+    assert.equal(Number(nextLeader.bidDepositFrozenAmount), 73.5);
+    assert.equal(Number(nextLeader.bidDepositBalance), 4926.5);
+    assert.equal(nextLeaderHold.status, 'FROZEN');
+    assert.equal(Number(nextLeaderHold.amount), 73.5);
+    assert.equal(nextLeaderFreezes.length, 1);
+
+    await cleanupContext(context);
+});
+
+test('expired order forfeits deposit only once across repeated pay attempts', { concurrency: false }, async () => {
+    const context = await buildContext();
+    try {
+        const result = await context.bidService.placeBid({
+            auctionId: context.auction.id,
+            bidPrice: 5000,
+            idempotencyKey: `expired_forfeit_${Date.now()}`,
+            user: { id: context.buyer.id }
+        });
+        await context.bidService.processWindow(result.auctionId, result.windowId);
+
+        const expiredCreatedAt = new Date(Date.now() - (25 * 60 * 60 * 1000));
+        await Order.update({
+            createdAt: expiredCreatedAt,
+            updatedAt: new Date()
+        }, {
+            where: { auctionId: context.auction.id },
+            silent: true
+        });
+
+        const order = await Order.findOne({ where: { auctionId: context.auction.id } });
+
+        const firstPaymentToken = await context.paymentIdempotencyService.issueToken({
+            businessType: 'order_pay',
+            businessKey: `expired_order_pay_first:${order.id}`,
+            userId: context.buyer.id,
+            amount: Number(order.finalPrice || 0)
+        });
+        const secondPaymentToken = await context.paymentIdempotencyService.issueToken({
+            businessType: 'order_pay',
+            businessKey: `expired_order_pay_second:${order.id}`,
+            userId: context.buyer.id,
+            amount: Number(order.finalPrice || 0)
+        });
+
+        const assertExpiredOrNotPayable = (error) => {
+            assert.ok(error);
+            assert.match(String(error.code || ''), /ORDER_PAYMENT_EXPIRED|ORDER_NOT_PAYABLE/);
+            return true;
+        };
+
+        await assert.rejects(
+            () => payOrder(order.id, context.buyer, firstPaymentToken.token, context.paymentIdempotencyService),
+            assertExpiredOrNotPayable
+        );
+        await assert.rejects(
+            () => payOrder(order.id, context.buyer, secondPaymentToken.token, context.paymentIdempotencyService),
+            assertExpiredOrNotPayable
+        );
+
+        const buyer = await User.findByPk(context.buyer.id);
+        const hold = await BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: context.buyer.id } });
+        const forfeitLedgers = await DepositLedger.findAll({ where: { userId: context.buyer.id, type: 'forfeit' } });
+        const reloadedOrder = await Order.findByPk(order.id);
+
+        assert.equal(reloadedOrder.paymentStatus, PAYMENT_STATUS.CANCELLED);
+        assert.equal(hold.status, 'FORFEITED');
+        assert.equal(forfeitLedgers.length, 1);
+        assert.equal(Number(buyer.bidDepositFrozenAmount), 0);
+        assert.equal(Number(buyer.bidDepositBalance), 4650);
+    } finally {
+        await cleanupContext(context);
+    }
+});
