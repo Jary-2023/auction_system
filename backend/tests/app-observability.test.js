@@ -107,6 +107,17 @@ function createServices() {
                 };
             }
         },
+        paymentPostActionQueueService: {
+            getMetricsSnapshot() {
+                return {
+                    enqueued: 2,
+                    deduped: 1,
+                    processed: 1,
+                    retried: 1,
+                    dlq: 0
+                };
+            }
+        },
         realtime: {
             adapterState: { enabled: false, mode: 'memory' },
             io: { sockets: { adapter: { rooms: new Map() } } }
@@ -141,6 +152,7 @@ test('health endpoint exposes database HA fields and merged observability metric
     assert.equal(typeof payload.database.failoverInProgress, 'boolean');
     assert.equal(payload.metrics.snapshotCount, 5);
     assert.equal(payload.metrics.bidRequests, 3);
+    assert.equal(payload.metrics.paymentPostActions.enqueued, 2);
   });
 
 test('metrics endpoint exports prometheus style counters', async () => {
@@ -152,6 +164,7 @@ test('metrics endpoint exports prometheus style counters', async () => {
     assert.match(response.body, /auction_cache_bidRequests 3/);
     assert.match(response.body, /auction_sync_snapshotCount 5/);
     assert.match(response.body, /auction_database_failoverInProgress [01]/);
+    assert.match(response.body, /auction_paymentPostActions_enqueued 2/);
 });
 
 test('bid write path is rejected during database failover mode', async () => {

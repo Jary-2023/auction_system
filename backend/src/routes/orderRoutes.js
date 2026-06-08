@@ -5,7 +5,7 @@ const { createRateLimiterMiddleware } = require('../middleware/rateLimiter');
 const { listBuyerOrders, payOrder, updateOrderFulfillment, createAfterSale, reviewAfterSale, getOrderOrThrow } = require('../services/orderService');
 const { HttpError } = require('../utils/httpError');
 
-function createOrderRoutes({ auctionService, paymentIdempotencyService, cacheService }) {
+function createOrderRoutes({ auctionService, paymentIdempotencyService, cacheService, paymentPostActionQueueService }) {
     const router = express.Router();
     const orderPayFailoverGuard = createFailoverGuard({
         scope: 'order_payment_write',
@@ -55,7 +55,13 @@ function createOrderRoutes({ auctionService, paymentIdempotencyService, cacheSer
 
     router.post('/:orderId/pay', requireAuth, orderPayFailoverGuard, orderPayLimiter, async (req, res, next) => {
         try {
-            res.json(await payOrder(req.params.orderId, req.user, req.body?.paymentToken, paymentIdempotencyService));
+            res.json(await payOrder(
+                req.params.orderId,
+                req.user,
+                req.body?.paymentToken,
+                paymentIdempotencyService,
+                paymentPostActionQueueService
+            ));
         } catch (error) {
             next(error);
         }

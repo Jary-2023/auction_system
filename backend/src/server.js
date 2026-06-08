@@ -8,6 +8,8 @@ const { CacheService } = require('./services/cacheService');
 const { CacheConsistencyService } = require('./services/cacheConsistencyService');
 const { CacheInvalidationOutboxService } = require('./services/cacheInvalidationOutboxService');
 const { AlertService } = require('./services/alertService');
+const { PaymentPostActionQueueService } = require('./services/paymentPostActionQueueService');
+const { createPaymentPostActionHandlers } = require('./services/paymentPostActionHandlers');
 const { AuctionRealtimeStore } = require('./services/auctionRealtimeStore');
 const { AuctionService } = require('./services/auctionService');
 const { LiveRoomService } = require('./services/liveRoomService');
@@ -46,9 +48,14 @@ async function createServer() {
     const cacheInvalidationOutboxService = new CacheInvalidationOutboxService(cacheConsistencyService);
     const paymentIdempotencyService = new PaymentIdempotencyService(cacheService);
     const alertService = new AlertService(cacheService);
+    const paymentPostActionQueueService = new PaymentPostActionQueueService(
+        cacheService,
+        createPaymentPostActionHandlers()
+    );
     cacheConsistencyService.outboxService = cacheInvalidationOutboxService;
     cacheConsistencyService.start();
     cacheInvalidationOutboxService.start();
+    paymentPostActionQueueService.start();
     logger.info('createServer: cache consistency services started');
 
     const realtimeStore = new AuctionRealtimeStore(cacheService);
@@ -94,6 +101,7 @@ async function createServer() {
         auctionAssistantService,
         assistantTranscriptionService,
         paymentIdempotencyService,
+        paymentPostActionQueueService,
         alertService,
         financeWorkflowService,
         realtime: null
@@ -143,6 +151,7 @@ async function createServer() {
         services.auctionService?.shutdown?.();
         services.cacheConsistencyService?.stop?.();
         services.cacheInvalidationOutboxService?.stop?.();
+        services.paymentPostActionQueueService?.stop?.();
         services.paymentIdempotencyService?.shutdown?.();
         if (services.realtime?.close) {
             await services.realtime.close();

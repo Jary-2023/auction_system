@@ -109,6 +109,7 @@ function createApp(services) {
     app.get('/api/health', (_req, res) => {
         const metrics = services.cacheService.getMetricsSnapshot();
         const syncMetrics = services.syncService?.getEventCounters?.() || {};
+        const paymentPostActionMetrics = services.paymentPostActionQueueService?.getMetricsSnapshot?.() || {};
         const lastFailoverRecovery = services.cacheService?.getLocalEntry?.('cache:failover:recovery:last') || null;
         const rooms = services.realtime?.io?.sockets?.adapter?.rooms;
         const auctionRoomEntries = rooms
@@ -150,7 +151,8 @@ function createApp(services) {
             },
             metrics: {
                 ...metrics,
-                ...syncMetrics
+                ...syncMetrics,
+                paymentPostActions: paymentPostActionMetrics
             },
             alerting: services.alertService?.getStatusSnapshot?.() || {
                 configured: false
@@ -169,10 +171,12 @@ function createApp(services) {
     app.get('/api/metrics', (_req, res) => {
         const cacheMetrics = services.cacheService.getMetricsSnapshot();
         const syncMetrics = services.syncService?.getEventCounters?.() || {};
+        const paymentPostActionMetrics = services.paymentPostActionQueueService?.getMetricsSnapshot?.() || {};
         const alertStatus = services.alertService?.getStatusSnapshot?.() || {};
         const payload = toPrometheusMetrics({
             cache: cacheMetrics,
             sync: syncMetrics,
+            paymentPostActions: paymentPostActionMetrics,
             alerting: {
                 configured: alertStatus.configured ? 1 : 0,
                 hasReceiver: alertStatus.hasReceiver ? 1 : 0,

@@ -32,6 +32,7 @@ Based on `docs/high-concurrency-architecture-proposal.md`, the practical landing
 - failover recovery cache invalidation
 - Redis read/write observability refinement
 - admin-triggered failover recovery endpoint
+- payment post-action retry queue and DLQ baseline
 
 ## 3. What Was Implemented
 
@@ -189,6 +190,33 @@ This solves:
 - inability to verify recovery marker through HTTP
 - ambiguity during rehearsal or incident response
 
+### 3.11 Payment post-action retry queue and DLQ baseline
+
+Implemented on payment success outer flow:
+
+- lightweight queue service for payment post-actions
+- dedupe by `orderId` business key
+- retry with delayed requeue
+- DLQ fallback after max retry count
+- metrics export in `/api/health` and `/api/metrics`
+
+Current first-batch scope:
+
+- order payment post-actions
+- notification / audit style peripheral actions
+
+Important boundary:
+
+- order payment transaction itself remains synchronous and authoritative
+- this round does not move payment state commit into MQ
+- this round provides async hardening for post-payment side effects first
+
+This solves:
+
+- post-payment peripheral failure dragging the main payment path
+- repeated callback / replay creating duplicated side-effect tasks
+- lack of replay / DLQ evidence when post-payment handling fails
+
 ## 4. Problems Solved
 
 Under high-concurrency live auction conditions, the current implementation now better handles:
@@ -212,6 +240,7 @@ Current direct validation evidence from this round:
 - snapshot endpoint automated test passed
 - failover recovery cache invalidation automated test passed
 - admin ops recovery endpoint automated test passed
+- payment post-action queue retry / DLQ automated test passed
 
 Validated behavior includes:
 
@@ -223,6 +252,7 @@ Validated behavior includes:
 - snapshot endpoint returns recovery payload
 - failover recovery clears local cache and invalidates hotspot keys
 - platform admin can trigger and inspect failover recovery through HTTP ops endpoint
+- payment post-action queue metrics are exposed and retry / DLQ path is testable
 
 Additional runtime validation:
 
@@ -286,6 +316,11 @@ Compared with the original architecture proposal, the main remaining items are:
 - MQ-based post-payment retry / DLQ production landing
 - external Prometheus, Grafana, and alert rule platform integration
 - real message delivery validation for alert mail in production-like environment
+
+Status note for the MQ/DLQ item:
+
+- the minimal local landing is now done for order payment post-actions
+- broader production MQ infrastructure, broker HA, and external consumer deployment are still pending
 
 Important boundary:
 
