@@ -25,6 +25,7 @@ import {
 import { resolveAssetUrl } from '@/lib/asset-url';
 import { readSession } from '@/lib/session';
 import { connectSocket, getSocket } from '@/lib/socket';
+import { AUCTION_SOCKET_EVENTS } from '@/config/auction/constants';
 import { useAuctionRealtimeStore } from '@/stores/useAuctionRealtimeStore';
 import type { AuctionStatus } from '@/types/common';
 import type { MerchantAuction, MerchantLiveRoom } from '@/types/merchant';
@@ -226,6 +227,11 @@ function buildAvatarFallback(value: string | undefined) {
   return Array.from(source)[0] || '拍';
 }
 
+function shouldRequestResync(lastVersion: number, nextVersion: number) {
+  if (!lastVersion || !nextVersion) return false;
+  return nextVersion > lastVersion + 1;
+}
+
 export function LiveAuctionPage() {
   const { lotId = '' } = useParams();
   const navigate = useNavigate();
@@ -263,6 +269,7 @@ export function LiveAuctionPage() {
   const previousStatusRef = useRef('');
   const hasHydratedCountdownRef = useRef(false);
   const pendingNextLotTimerRef = useRef<number | null>(null);
+  const realtimeVersionRef = useRef(0);
   const saleFlashActiveRef = useRef(false);
   const saleFlashShownLotRef = useRef('');
   const currentLotRef = useRef<typeof lot>(null);
@@ -368,7 +375,10 @@ export function LiveAuctionPage() {
           : null;
 
         if (!active) return;
-        setLot(detail);
+        setLot({
+          ...detail,
+          realtimeVersion: 0,
+        });
         setComments(auctionComments);
         setRoomDetail(nextRoomDetail);
         setQueueLots(((nextRoomDetail?.auctions || []) as MerchantAuction[]).map((auction) => toQueueLot(auction, detail.id)).sort(sortQueueLots));
@@ -411,6 +421,7 @@ export function LiveAuctionPage() {
 
   useEffect(() => {
     currentLotRef.current = lot;
+    realtimeVersionRef.current = Number(lot?.realtimeVersion || 0);
   }, [lot]);
 
   useEffect(() => {
@@ -419,12 +430,62 @@ export function LiveAuctionPage() {
     }
 
     const socket = connectSocket();
-    socket.emit('auction:join', { auctionId: lotId });
+    socket.emit(AUCTION_SOCKET_EVENTS.join, { auctionId: lotId, lastVersion: realtimeVersionRef.current });
 
-    const handlePriceChanged = (payload: { auctionId?: string; currentPrice?: number; highestBidderId?: number | null }) => {
+    const requestResync = (payload: { expectedVersion?: number; receivedVersion?: number; reason?: string }) => {
+      socket.emit(AUCTION_SOCKET_EVENTS.resync, {
+        auctionId: lotId,
+        expectedVersion: payload.expectedVersion || realtimeVersionRef.current,
+        receivedVersion: payload.receivedVersion || 0,
+        reason: payload.reason || 'version_gap',
+      });
+    };
+
+    const handleSnapshot = (payload: {
+      auctionId?: string;
+      version?: number;
+      auction?: { currentPrice?: number; highestBidderId?: number | null; status?: string; endTime?: string };
+      ranking?: Array<{ userId: string; bidPrice: number; bidAt: string; username?: string; displayName?: string }>;
+      countdown?: { endTime?: string };
+    }) => {
       if (String(payload.auctionId || '') !== String(lotId)) {
         return;
       }
+      const nextVersion = Number(payload.version || 0);
+      realtimeVersionRef.current = nextVersion;
+      setLot((current) => current ? {
+        ...current,
+        currentPrice: formatMoney(payload.auction?.currentPrice ?? current.currentPrice),
+        highestBidderId: payload.auction?.highestBidderId ?? current.highestBidderId,
+        status: payload.auction?.status ? mapMerchantAuctionStatus(payload.auction.status) : current.status,
+        endTime: payload.auction?.endTime || current.endTime,
+        countdownSeconds: payload.countdown?.endTime
+          ? Math.max(0, Math.floor((new Date(payload.countdown.endTime).getTime() - Date.now()) / 1000))
+          : current.countdownSeconds,
+        realtimeVersion: nextVersion,
+        bidHistory: (payload.ranking || []).map((entry, index) => ({
+          id: `${entry.userId}-${entry.bidAt}-${index}`,
+          bidPrice: formatMoney(entry.bidPrice),
+          createdAt: entry.bidAt,
+          user: entry.userId ? { id: String(entry.userId), name: entry.displayName || entry.username || `用户${entry.userId}` } : null,
+        })),
+      } : current);
+    };
+
+    const handlePriceChanged = (payload: { auctionId?: string; currentPrice?: number; highestBidderId?: number | null; version?: number }) => {
+      if (String(payload.auctionId || '') !== String(lotId)) {
+        return;
+      }
+      const nextVersion = Number(payload.version || 0);
+      if (shouldRequestResync(realtimeVersionRef.current, nextVersion)) {
+        requestResync({
+          expectedVersion: realtimeVersionRef.current + 1,
+          receivedVersion: nextVersion,
+          reason: 'version_gap',
+        });
+        return;
+      }
+      realtimeVersionRef.current = Math.max(realtimeVersionRef.current, nextVersion);
       const currentUserId = Number(session?.user?.id || 0);
       const currentLeaderId = Number(currentLotRef.current?.highestBidderId || 0);
       const nextLeaderId = Number(payload.highestBidderId || 0);
@@ -435,6 +496,7 @@ export function LiveAuctionPage() {
         ...current,
         currentPrice: formatMoney(payload.currentPrice ?? current.currentPrice),
         highestBidderId: payload.highestBidderId ?? current.highestBidderId,
+        realtimeVersion: Math.max(Number(current.realtimeVersion || 0), nextVersion),
       } : current);
       setQueueLots((current) => current.map((item) => (
         item.id === String(lotId)
@@ -453,10 +515,20 @@ export function LiveAuctionPage() {
       }
     };
 
-    const handleCountdownSync = (payload: { auctionId?: string; remainingMs?: number; remainingSeconds?: number; endTime?: string }) => {
+    const handleCountdownSync = (payload: { auctionId?: string; remainingMs?: number; remainingSeconds?: number; endTime?: string; version?: number }) => {
       if (String(payload.auctionId || '') !== String(lotId)) {
         return;
       }
+      const nextVersion = Number(payload.version || 0);
+      if (shouldRequestResync(realtimeVersionRef.current, nextVersion)) {
+        requestResync({
+          expectedVersion: realtimeVersionRef.current + 1,
+          receivedVersion: nextVersion,
+          reason: 'version_gap',
+        });
+        return;
+      }
+      realtimeVersionRef.current = Math.max(realtimeVersionRef.current, nextVersion);
       const nextSeconds = typeof payload.remainingSeconds === 'number'
         ? Math.max(0, Math.floor(payload.remainingSeconds))
         : payload.endTime
@@ -468,6 +540,7 @@ export function LiveAuctionPage() {
         ...current,
         countdownSeconds: nextSeconds,
         endTime: payload.endTime || current.endTime,
+        realtimeVersion: Math.max(Number(current.realtimeVersion || 0), nextVersion),
       } : current);
       setQueueLots((current) => current.map((item) => (
         item.id === String(lotId)
@@ -502,10 +575,20 @@ export function LiveAuctionPage() {
       });
     };
 
-    const handleStatusChanged = (payload: { auctionId?: string; status?: string }) => {
+    const handleStatusChanged = (payload: { auctionId?: string; status?: string; version?: number }) => {
       if (String(payload.auctionId || '') !== String(lotId)) {
         return;
       }
+      const nextVersion = Number(payload.version || 0);
+      if (shouldRequestResync(realtimeVersionRef.current, nextVersion)) {
+        requestResync({
+          expectedVersion: realtimeVersionRef.current + 1,
+          receivedVersion: nextVersion,
+          reason: 'version_gap',
+        });
+        return;
+      }
+      realtimeVersionRef.current = Math.max(realtimeVersionRef.current, nextVersion);
       if (hasHydratedCountdownRef.current && String(payload.status || '').toUpperCase() === 'EXTENDED') {
         showEventToast({
           tone: 'warning',
@@ -519,10 +602,20 @@ export function LiveAuctionPage() {
       void handleStatusRefresh();
     };
 
-    const handleAuctionResult = (payload: { auctionId?: string; status?: string; currentPrice?: number; highestBidderId?: number | null }) => {
+    const handleAuctionResult = (payload: { auctionId?: string; status?: string; currentPrice?: number; highestBidderId?: number | null; version?: number }) => {
       if (String(payload.auctionId || '') !== String(lotId)) {
         return;
       }
+      const nextVersion = Number(payload.version || 0);
+      if (shouldRequestResync(realtimeVersionRef.current, nextVersion)) {
+        requestResync({
+          expectedVersion: realtimeVersionRef.current + 1,
+          receivedVersion: nextVersion,
+          reason: 'version_gap',
+        });
+        return;
+      }
+      realtimeVersionRef.current = Math.max(realtimeVersionRef.current, nextVersion);
       const normalized = String(payload.status || '').toUpperCase();
       const currentUserId = Number(session?.user?.id || 0);
       const winnerId = Number(payload.highestBidderId || currentLotRef.current?.highestBidderId || 0);
@@ -542,6 +635,13 @@ export function LiveAuctionPage() {
       void handleStatusRefresh();
     };
 
+    const handleResyncRequired = (payload: { auctionId?: string; expectedVersion?: number; receivedVersion?: number; reason?: string }) => {
+      if (String(payload.auctionId || '') !== String(lotId)) {
+        return;
+      }
+      requestResync(payload);
+    };
+
     const handleStatusRefresh = async () => {
       const nextRoomId = roomDetail?.liveRoomId || lot?.liveRoomId;
       if (!nextRoomId) {
@@ -551,21 +651,25 @@ export function LiveAuctionPage() {
       await refreshAssistantSessions(String(nextRoomId), String(lotId));
     };
 
+    socket.on(AUCTION_SOCKET_EVENTS.snapshot, handleSnapshot);
     socket.on('auction:price_changed', handlePriceChanged);
     socket.on('auction:bid_settled', handlePriceChanged);
     socket.on('auction:countdown_sync', handleCountdownSync);
     socket.on('auction:overbid', handleOverbid);
     socket.on('auction:status_changed', handleStatusChanged);
     socket.on('auction:result', handleAuctionResult);
+    socket.on(AUCTION_SOCKET_EVENTS.resyncRequired, handleResyncRequired);
 
     return () => {
       const client = getSocket();
+      client.off(AUCTION_SOCKET_EVENTS.snapshot, handleSnapshot);
       client.off('auction:price_changed', handlePriceChanged);
       client.off('auction:bid_settled', handlePriceChanged);
       client.off('auction:countdown_sync', handleCountdownSync);
       client.off('auction:overbid', handleOverbid);
       client.off('auction:status_changed', handleStatusChanged);
       client.off('auction:result', handleAuctionResult);
+      client.off(AUCTION_SOCKET_EVENTS.resyncRequired, handleResyncRequired);
     };
   }, [lot?.liveRoomId, lotId, navigate, roomDetail?.liveRoomId, setLot, showEventToast]);
 

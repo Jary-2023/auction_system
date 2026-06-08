@@ -1,6 +1,9 @@
 export const AUCTION_SOCKET_EVENTS = {
   join: 'auction:join',
   snapshot: 'auction:snapshot',
+  resync: 'auction:resync',
+  resyncRequired: 'auction:resync_required',
+  resyncAck: 'auction:resync_ack',
   priceChanged: 'auction:price_changed',
   rankingChanged: 'auction:ranking_changed',
   countdownSync: 'auction:countdown_sync',

@@ -18,6 +18,7 @@ export type LiveAuctionDetail = Lot & {
   highestBidderId: number | null;
   favoriteCount: number;
   reminderEnabled: boolean;
+  realtimeVersion?: number;
   bidHistory: Array<{
     id: string;
     bidPrice: string;
