@@ -40,7 +40,10 @@ class AuctionRealtimeStore {
             const snapshot = await this.cache.getHashAndJson(
                 auctionStateKey(auction.id),
                 rankingKey(auction.id),
-                { localTtlMs: 200 }
+                {
+                    localTtlMs: 200,
+                    preferPrimary: true
+                }
             );
             const rawState = snapshot.hash || null;
             const rawRanking = snapshot.json || null;
@@ -87,7 +90,7 @@ class AuctionRealtimeStore {
     }
 
     async getRanking(auctionId) {
-        return this.cache.getJson(rankingKey(auctionId), []);
+        return this.cache.getJson(rankingKey(auctionId), [], { preferPrimary: true });
     }
 
     async saveRanking(auctionId, ranking) {
@@ -95,7 +98,7 @@ class AuctionRealtimeStore {
     }
 
     async isIdempotent(auctionId, key) {
-        const found = await this.cache.getSetMembership(idempotencyKey(auctionId), key);
+        const found = await this.cache.getSetMembership(idempotencyKey(auctionId), key, { preferPrimary: true });
         if (found) {
             this.cache.metrics.idempotencyHits += 1;
         }
@@ -118,7 +121,7 @@ class AuctionRealtimeStore {
     }
 
     async readWindowBids(auctionId, windowId) {
-        return this.cache.getJsonList(bidWindowKey(auctionId, windowId));
+        return this.cache.getJsonList(bidWindowKey(auctionId, windowId), { preferPrimary: true });
     }
 
     async clearWindowBids(auctionId, windowId) {

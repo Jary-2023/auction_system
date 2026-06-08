@@ -1,0 +1,48 @@
+{
+  "measuredAt": "2026-06-02T03:23:03.193Z",
+  "baseUrl": "http://127.0.0.1:3001",
+  "itemId": "12",
+  "liveRoomId": "demo-room-001",
+  "totalEndToEndMs": 67,
+  "segments": [
+    {
+      "label": "merchant_items",
+      "elapsedMs": 30,
+      "status": 200,
+      "ok": true
+    },
+    {
+      "label": "uploadable_live_rooms",
+      "elapsedMs": 9,
+      "status": 200,
+      "ok": true
+    },
+    {
+      "label": "upload_item_to_live_room",
+      "elapsedMs": 22,
+      "status": 201,
+      "ok": true,
+      "serverTimings": {
+        "loadItemMs": 1,
+        "createAuctionMs": 13,
+        "reloadItemMs": 1,
+        "loadLiveRoomMs": 4,
+        "broadcastMs": 0,
+        "totalServerMs": 18
+      }
+    },
+    {
+      "label": "refresh_live_room_detail",
+      "elapsedMs": 2,
+      "status": 200,
+      "ok": true
+    },
+    {
+      "label": "refresh_uploadable_live_rooms",
+      "elapsedMs": 2,
+      "status": 200,
+      "ok": true
+    }
+  ],
+  "createdAuctionId": 13
+}

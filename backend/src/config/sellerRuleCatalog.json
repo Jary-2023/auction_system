@@ -1,0 +1,394 @@
+{
+  "bidDepositDefault": 3000,
+  "baseConditions": [
+    "申请入驻的账号不得有开设中的淘宝店、天猫店",
+    "卖家的账号须与通过实名认证、信息完善且主体一致的支付宝账户绑定",
+    "提交的入驻申请资料真实合法有效",
+    "不存在同一用户重复入驻同一类目的情形",
+    "存在拖欠贷款及涉及廉政违规行为的不允许入驻"
+  ],
+  "primaryCategories": [
+    {
+      "primaryCategory": "玉翠珠宝",
+      "qualificationRequirements": [
+        "入驻主体为企业、个体工商户，不接受个人",
+        "需提供企业营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "珍珠", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "玛瑙", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "琥珀", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "和田玉", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "翡翠", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "天然玉石", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "贵重宝石", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "碧玺", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "钻石", "depositAmount": 30000, "serviceRate": 0.03 },
+        { "secondaryCategory": "水晶", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "黄金", "depositAmount": 30000, "serviceRate": 0.01 },
+        { "secondaryCategory": "铂金", "depositAmount": 30000, "serviceRate": 0.01 },
+        { "secondaryCategory": "青金石", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "石榴石", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "黄龙玉", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "首饰设计", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "其他玉石", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "k金首饰", "depositAmount": 30000, "serviceRate": 0.02 },
+        { "secondaryCategory": "珊瑚", "depositAmount": 30000, "serviceRate": 0.05 }
+      ]
+    },
+    {
+      "primaryCategory": "工艺品",
+      "qualificationRequirements": [
+        "入驻主体为企业、个体工商户，不接受个人",
+        "需提供企业营业执照照片，营业范围须包含入驻品类",
+        "售卖珍稀骨牙、猛犸牙雕需补充对应凭证"
+      ],
+      "entries": [
+        { "secondaryCategory": "文玩杂项", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "佛珠手串", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "红木家具", "depositAmount": 20000, "serviceRate": 0.05 },
+        { "secondaryCategory": "木雕", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "金/银器", "depositAmount": 20000, "serviceRate": 0.05 },
+        { "secondaryCategory": "印石", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "铜/铁/锡器", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "石雕/奇石", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "刺绣", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "猛犸牙雕", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "珍稀骨牙", "depositAmount": 10000, "serviceRate": 0.03 },
+        { "secondaryCategory": "刀剑", "depositAmount": 10000, "serviceRate": 0.05 }
+      ]
+    },
+    {
+      "primaryCategory": "手艺人艺术家",
+      "qualificationRequirements": [
+        "入驻主体为企业、个体工商户、个人",
+        "企业、个体工商户需提供营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "六艺文房", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "木艺", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "木雕", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "珠宝首饰设计", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "紫砂", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "刺绣", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "核雕", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "素描", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "版画", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "其他玉石", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "铜/铁/锡器", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "烟具/鼻烟壶", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "皮艺", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "邮票", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "猛犸牙雕", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "名酒", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "和田玉", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "油画", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "碧玺", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "翡翠", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "雕塑", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "传统水墨", "depositAmount": 1000, "serviceRate": 0.06 },
+        { "secondaryCategory": "漫画", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "珐琅/花丝", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "金石篆刻", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "泥雕", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "水粉", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "琥珀", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "布艺", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "水彩", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "琉璃", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "金/银器", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "剪纸", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "陶瓷", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "刀剑", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "匠人媒体", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "竹艺", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "贵重宝石", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "石雕", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "漆器", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "书法", "depositAmount": 10000, "serviceRate": 0.06 },
+        { "secondaryCategory": "设计艺术", "depositAmount": 1000, "serviceRate": 0.05 },
+        { "secondaryCategory": "茶叶", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "钱币", "depositAmount": 1000, "serviceRate": 0.03 },
+        { "secondaryCategory": "摄影", "depositAmount": 1000, "serviceRate": 0.03 }
+      ]
+    },
+    {
+      "primaryCategory": "珠宝饰品",
+      "qualificationRequirements": [
+        "入驻主体为企业、个体工商户、个人",
+        "企业、个体工商户需提供营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "项链", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "手链", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "项坠/吊坠", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "戒指/指环", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "脚链", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "摆件", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "耳饰", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "其他首饰", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "手镯", "depositAmount": 5000, "serviceRate": 0.05 }
+      ]
+    },
+    {
+      "primaryCategory": "文玩收藏",
+      "qualificationRequirements": [
+        "入驻主体为企业、个体工商户，不接受个人",
+        "需提供企业营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "文玩趣物", "depositAmount": 25000, "serviceRate": 0.05 },
+        { "secondaryCategory": "收藏卡牌", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "邮票", "depositAmount": 10000, "serviceRate": 0.03 },
+        { "secondaryCategory": "钱币", "depositAmount": 10000, "serviceRate": 0.03 },
+        { "secondaryCategory": "烟具/鼻烟壶", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "砚台", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "宣纸", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "毛笔", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "老墨", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "古籍善本/连环画", "depositAmount": 8000, "serviceRate": 0.05 },
+        { "secondaryCategory": "乐器", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "核雕", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "瓷器", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "玉器", "depositAmount": 20000, "serviceRate": 0.05 },
+        { "secondaryCategory": "佛像", "depositAmount": 20000, "serviceRate": 0.05 },
+        { "secondaryCategory": "紫砂", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "金银器物", "depositAmount": 25000, "serviceRate": 0.03 },
+        { "secondaryCategory": "唐卡", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "翡翠（老）", "depositAmount": 20000, "serviceRate": 0.05 },
+        { "secondaryCategory": "手工艺/民俗", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "文玩手串", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "趣味收藏", "depositAmount": 5000, "serviceRate": 0.05 },
+        { "secondaryCategory": "古董表/珠宝/奢侈品", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "现代金银币/条/金饰", "depositAmount": 30000, "serviceRate": 0.01 },
+        { "secondaryCategory": "纪念章/钱币周边", "depositAmount": 10000, "serviceRate": 0.03 }
+      ]
+    },
+    {
+      "primaryCategory": "紫砂陶瓷",
+      "qualificationRequirements": [
+        "入驻主体为企业、个体工商户，不接受个人",
+        "需提供企业营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "紫砂", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "年代老瓷", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "瓷器", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "陶器", "depositAmount": 10000, "serviceRate": 0.05 }
+      ]
+    },
+    {
+      "primaryCategory": "品质生活",
+      "qualificationRequirements": [
+        "入驻主体为企业、个体工商户、个人",
+        "企业、个体工商户需提供营业执照照片，营业范围须包含入驻品类",
+        "宠物、3C 等特殊类目需符合额外行业规范并提供凭证"
+      ],
+      "entries": [
+        { "secondaryCategory": "土特产", "depositAmount": 2000, "serviceRate": 0.02 },
+        { "secondaryCategory": "宠物/宠物食品及用品（非猫狗/特种）", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "特种养殖宠物", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "猫咪和狗狗", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "影音电器", "depositAmount": 30000, "serviceRate": 0.02 },
+        { "secondaryCategory": "家电个护", "depositAmount": 30000, "serviceRate": 0.02 },
+        { "secondaryCategory": "笔记本/平板", "depositAmount": 30000, "serviceRate": 0.02 },
+        { "secondaryCategory": "手机", "depositAmount": 30000, "serviceRate": 0.02 },
+        { "secondaryCategory": "鲜花绿植", "depositAmount": 2000, "serviceRate": 0.05 }
+      ]
+    },
+    {
+      "primaryCategory": "西画雕塑",
+      "qualificationRequirements": [
+        "入驻主体为企业、个体工商户，不接受个人",
+        "需提供企业营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "油画", "depositAmount": 3000, "serviceRate": 0.05 },
+        { "secondaryCategory": "版画", "depositAmount": 3000, "serviceRate": 0.1 },
+        { "secondaryCategory": "漫画", "depositAmount": 3000, "serviceRate": 0.05 },
+        { "secondaryCategory": "水粉", "depositAmount": 3000, "serviceRate": 0.05 },
+        { "secondaryCategory": "素描", "depositAmount": 3000, "serviceRate": 0.05 },
+        { "secondaryCategory": "水彩", "depositAmount": 3000, "serviceRate": 0.05 },
+        { "secondaryCategory": "设计艺术", "depositAmount": 3000, "serviceRate": 0.05 },
+        { "secondaryCategory": "雕塑", "depositAmount": 3000, "serviceRate": 0.05 },
+        { "secondaryCategory": "摄影", "depositAmount": 3000, "serviceRate": 0.03 },
+        { "secondaryCategory": "艺术衍生品", "depositAmount": 3000, "serviceRate": 0.05 },
+        { "secondaryCategory": "数字艺术", "depositAmount": 3000, "serviceRate": 0.05 },
+        { "secondaryCategory": "青年艺术家服务", "depositAmount": 3000, "serviceRate": 0.15 },
+        { "secondaryCategory": "其他", "depositAmount": 3000, "serviceRate": 0.05 }
+      ]
+    },
+    {
+      "primaryCategory": "水墨篆刻",
+      "qualificationRequirements": [
+        "入驻主体须是企业、个体工商户，不接受个人",
+        "需提供企业营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "传统水墨", "depositAmount": 3000, "serviceRate": 0.06 },
+        { "secondaryCategory": "书法", "depositAmount": 3000, "serviceRate": 0.06 },
+        { "secondaryCategory": "碑帖", "depositAmount": 3000, "serviceRate": 0.06 },
+        { "secondaryCategory": "年画", "depositAmount": 3000, "serviceRate": 0.06 },
+        { "secondaryCategory": "新水墨", "depositAmount": 3000, "serviceRate": 0.06 },
+        { "secondaryCategory": "装饰画", "depositAmount": 3000, "serviceRate": 0.06 },
+        { "secondaryCategory": "近现代艺术品服务", "depositAmount": 3000, "serviceRate": 0.1 },
+        { "secondaryCategory": "仿古书画", "depositAmount": 3000, "serviceRate": 0.06 },
+        { "secondaryCategory": "金石篆刻", "depositAmount": 3000, "serviceRate": 0.05 }
+      ]
+    },
+    {
+      "primaryCategory": "奢侈品",
+      "qualificationRequirements": [
+        "只接受企业、个体工商户入驻，不接受个人",
+        "入驻企业注册资金不低于人民币20万",
+        "需提供企业营业执照等证照，特殊品牌授权与进口证明需补充"
+      ],
+      "entries": [
+        { "secondaryCategory": "包包", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "手表", "depositAmount": 95000, "serviceRate": 0.035 },
+        { "secondaryCategory": "饰品", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "游艇", "depositAmount": 45000, "serviceRate": 0.05 },
+        { "secondaryCategory": "配饰", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "个护美妆", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "装饰设计", "depositAmount": 45000, "serviceRate": 0.05 },
+        { "secondaryCategory": "家具设计", "depositAmount": 45000, "serviceRate": 0.05 },
+        { "secondaryCategory": "女装", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "男装", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "男鞋", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "女鞋", "depositAmount": 30000, "serviceRate": 0.05 },
+        { "secondaryCategory": "家电/数码/手机", "depositAmount": 45000, "serviceRate": 0.05 },
+        { "secondaryCategory": "奢护服务", "depositAmount": 45000, "serviceRate": 0.28 },
+        { "secondaryCategory": "运动鞋", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "豪车", "depositAmount": 95000, "serviceRate": 0.015 }
+      ]
+    },
+    {
+      "primaryCategory": "茶酒滋补",
+      "qualificationRequirements": [
+        "酒类需企业主体与食品经营相关资质",
+        "茶类及滋补类需提供对应食品经营或生产资质"
+      ],
+      "entries": [
+        { "secondaryCategory": "国产白酒", "depositAmount": 50000, "serviceRate": 0.03 },
+        { "secondaryCategory": "葡萄酒", "depositAmount": 50000, "serviceRate": 0.03 },
+        { "secondaryCategory": "洋酒", "depositAmount": 50000, "serviceRate": 0.03 },
+        { "secondaryCategory": "其他酒", "depositAmount": 50000, "serviceRate": 0.03 },
+        { "secondaryCategory": "酒具", "depositAmount": 50000, "serviceRate": 0.03 },
+        { "secondaryCategory": "门店服务商", "depositAmount": 95000, "serviceRate": 0.03 },
+        { "secondaryCategory": "普洱茶", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "白茶", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "红茶", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "绿茶", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "乌龙茶", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "黑茶", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "陈皮", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "其它茶", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "传统滋补营养品", "depositAmount": 10000, "serviceRate": 0.05 }
+      ]
+    },
+    {
+      "primaryCategory": "特色",
+      "qualificationRequirements": [
+        "企业、个体工商户、个人均可，企业/个体需提供营业执照"
+      ],
+      "entries": [
+        { "secondaryCategory": "纪念品（体育）", "depositAmount": 25000, "serviceRate": 0.05 },
+        { "secondaryCategory": "文化创意", "depositAmount": 10000, "serviceRate": 0.05 },
+        { "secondaryCategory": "名人周边", "depositAmount": 25000, "serviceRate": 0.005 },
+        { "secondaryCategory": "收藏卡牌", "depositAmount": 5000, "serviceRate": 0.05 }
+      ]
+    },
+    {
+      "primaryCategory": "虚拟",
+      "qualificationRequirements": [
+        "入驻主体须是企业、个体工商户，不接受个人",
+        "需提供营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "域名", "depositAmount": 25000, "serviceRate": 0.02 },
+        { "secondaryCategory": "游戏装备", "depositAmount": 25000, "serviceRate": 0.005 },
+        { "secondaryCategory": "商标", "depositAmount": 25000, "serviceRate": 0.005 }
+      ]
+    },
+    {
+      "primaryCategory": "媒体广告",
+      "qualificationRequirements": [
+        "入驻主体须是企业、个体工商户，不接受个人",
+        "需提供营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "电视/户外", "depositAmount": 25000, "serviceRate": 0.01 },
+        { "secondaryCategory": "其他广告", "depositAmount": 25000, "serviceRate": 0.01 }
+      ]
+    },
+    {
+      "primaryCategory": "流行饰品",
+      "qualificationRequirements": [
+        "入驻主体须是企业、个体工商户，不接受个人",
+        "需提供营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "戒指", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "耳饰", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "手镯", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "手串", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "项坠/吊坠", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "耳环", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "脚链", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "手环", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "发饰", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "手链", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "耳钉", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "耳线", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "指环/戒指", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "胸针", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "耳夹", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "颈饰", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "项链", "depositAmount": 2000, "serviceRate": 0.05 }
+      ]
+    },
+    {
+      "primaryCategory": "潮玩",
+      "qualificationRequirements": [
+        "入驻主体须是企业、个体工商户，不接受个人",
+        "需提供营业执照照片，营业范围须包含入驻品类"
+      ],
+      "entries": [
+        { "secondaryCategory": "艺术家潮玩衍生品/展览衍生品", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "潮玩大娃", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "艺术家手办/潮玩雕像", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "潮玩盲盒", "depositAmount": 2000, "serviceRate": 0.05 },
+        { "secondaryCategory": "海报", "depositAmount": 2000, "serviceRate": 0.05 }
+      ]
+    }
+  ],
+  "specialMerchantTypes": [
+    {
+      "merchantType": "拍卖行",
+      "depositAmount": 50000,
+      "serviceRateNote": "费率依据成交商品的二级类目而定",
+      "qualificationRequirements": [
+        "入驻企业需拥有《拍卖经营批准证书》",
+        "如拍卖文物需拥有《文物拍卖许可证》并提供相应凭证"
+      ]
+    },
+    {
+      "merchantType": "典当行",
+      "depositAmount": 70000,
+      "serviceRateNote": "费率依据成交商品的二级类目而定",
+      "qualificationRequirements": [
+        "入驻企业需拥有《典当经营许可证》",
+        "需提供《特种行业许可证》《营业执照》等凭证"
+      ]
+    },
+    {
+      "merchantType": "艺术机构",
+      "depositAmount": 45000,
+      "serviceRateNote": "费率依据成交商品的二级类目而定",
+      "qualificationRequirements": [
+        "入驻主体须是企业、个体工商户，不接受个人",
+        "需提供企业营业执照照片，营业范围须包含入驻品类"
+      ]
+    }
+  ]
+}

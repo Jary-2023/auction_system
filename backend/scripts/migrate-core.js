@@ -76,7 +76,12 @@ async function runMigrations(options = {}) {
             throw new Error(`Migration ${file.name} does not export an up() function`);
         }
 
-        await migration.up(sequelize.getQueryInterface(), sequelize.constructor);
+        const queryInterface = sequelize.getQueryInterface();
+        const sequelizeLib = sequelize.constructor;
+        const maybePromise = migration.up.length <= 1
+            ? migration.up({ context: queryInterface, Sequelize: sequelizeLib })
+            : migration.up(queryInterface, sequelizeLib);
+        await maybePromise;
         await recordMigration(file.name);
     }
 }

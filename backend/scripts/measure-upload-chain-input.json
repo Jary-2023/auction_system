@@ -1,0 +1,8 @@
+{
+  "baseUrl": "http://127.0.0.1:3001",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6MTEsInVzZXJuYW1lIjoiZGVtb19tZXJjaGFudCIsInJvbGUiOiJtZXJjaGFudF9hZG1pbiJ9.YcKMLaU5A1_XHPgnQVH8O2gepSjpDEoOMN9TaQn5jp4",
+  "itemId": 12,
+  "liveRoomId": "demo-room-001",
+  "itemCount": 3,
+  "roomCount": 1
+}

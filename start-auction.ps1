@@ -1,40 +1,51 @@
 $ErrorActionPreference = 'Stop'
 
-# Resolve project root: when compiled as EXE, script sits in dist/ and project root is parent folder.
-$exeDir = [System.IO.Path]::GetDirectoryName([System.Reflection.Assembly]::GetExecutingAssembly().Location)
-if (-not $exeDir) {
-  $exeDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-}
-$root = Resolve-Path (Join-Path $exeDir '..')
+function Resolve-ProjectRoot {
+  param([string]$BaseDir)
 
-$backendDir = Join-Path $root 'backend'
-$frontendDir = Join-Path $root 'frontend'
-$redisExe = 'C:\Program Files\Memurai\memurai-cli.exe'
+  $candidates = @(
+    $BaseDir,
+    (Join-Path $BaseDir '..')
+  )
 
-if (-not (Test-Path $backendDir) -or -not (Test-Path $frontendDir)) {
-  Write-Host "Cannot find backend/frontend folders."
-  Write-Host "Expected: $backendDir and $frontendDir"
-  Read-Host "Press Enter to exit"
-  exit 1
-}
+  foreach ($candidate in $candidates) {
+    try {
+      $resolved = (Resolve-Path $candidate).Path
+    } catch {
+      continue
+    }
 
-Write-Host 'Starting backend...'
-if (Test-Path $redisExe) {
-  Write-Host 'Redis detected via Memurai. Backend will use redis://127.0.0.1:6379'
-  Start-Process -FilePath 'cmd.exe' -ArgumentList '/c set REDIS_URL=redis://127.0.0.1:6379 && npm start' -WorkingDirectory $backendDir
-} else {
-  Write-Host 'Redis not detected. Backend will run in memory cache mode.'
-  Start-Process -FilePath 'cmd.exe' -ArgumentList '/c npm start' -WorkingDirectory $backendDir
+    if ((Test-Path (Join-Path $resolved 'backend')) -and (Test-Path (Join-Path $resolved 'frontend'))) {
+      return $resolved
+    }
+  }
+
+  throw 'Cannot locate project root containing backend and frontend.'
 }
 
-Start-Sleep -Seconds 3
+$baseDir = $null
+try {
+  $assemblyLocation = [System.Reflection.Assembly]::GetExecutingAssembly().Location
+  if ($assemblyLocation) {
+    $baseDir = [System.IO.Path]::GetDirectoryName($assemblyLocation)
+  }
+} catch {
+  $baseDir = $null
+}
 
-Write-Host 'Starting frontend...'
-Start-Process -FilePath 'cmd.exe' -ArgumentList '/c npm start' -WorkingDirectory $frontendDir
+if (-not $baseDir) {
+  $baseDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+}
 
-Start-Sleep -Seconds 8
-Start-Process 'http://localhost:3000'
+$root = Resolve-ProjectRoot -BaseDir $baseDir
+$restartScript = Join-Path $root 'restart-local.ps1'
 
-Write-Host 'Auction system started.'
-Write-Host 'You can close this window. Backend/Frontend are running in their own terminals.'
-Read-Host 'Press Enter to exit launcher'
+if (-not (Test-Path $restartScript)) {
+  throw "Cannot find restart script: $restartScript"
+}
+
+& powershell.exe -ExecutionPolicy Bypass -File $restartScript -BackendEnv development -OpenBrowser
+
+if ($LASTEXITCODE -ne 0) {
+  exit $LASTEXITCODE
+}

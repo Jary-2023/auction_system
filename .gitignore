@@ -5,6 +5,7 @@ node_modules/
 
 # dotenv files
 .env
+.env.*
 .env.local
 .env.development.local
 .env.test.local
@@ -29,3 +30,33 @@ backend/data/
 backend/uploads/
 backend/load-reports/
 backend/startup.log
+backend/config/llm.local.json
+backend/*.log
+backend/**/*.log
+frontend/*.log
+frontend/**/*.log
+*.log
+*.err.log
+*.out.log
+
+# local databases and runtime state
+*.db
+*.sqlite
+*.sqlite3
+message-pusher-master/message-pusher.db
+
+# local secrets and machine config
+backend/.env.local
+backend/.env.*.local
+backend/config/llm.local.json
+backend/config/llm.json
+backend/codex-*.log
+frontend/codex-*.log
+
+# local generated artifacts
+backend/tmp-*
+backend/debug-*
+backend/backend-start*
+backend/startup-*
+frontend/startup-*
+frontend/dev-server.log

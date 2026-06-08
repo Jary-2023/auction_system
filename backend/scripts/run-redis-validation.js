@@ -111,19 +111,17 @@ function runNodeScript(scriptName, envOverrides = {}) {
     });
 }
 
+async function runMigrationAndSchemaChecks() {
+    await runNodeScript('migrate-core.js');
+    await runNodeScript('assert-schema.js');
+}
+
 async function main() {
     const port = parseNumber(process.env.PORT, 3011);
+    await runMigrationAndSchemaChecks();
     const instance = await createServer();
 
     try {
-        const healthBefore = await runNodeScript('compare-health-load.js', {
-            LOAD_TEST_PORT: String(port),
-            LOAD_TEST_AUCTION_ID: '1',
-            LOAD_TEST_CONCURRENCY: '1',
-            LOAD_TEST_REQUESTS: '1',
-            LOAD_TEST_TOKEN: 'skip'
-        }).catch(() => null);
-
         const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((response) => response.json());
 
         if (!health.cache?.redisEnabled) {
@@ -166,7 +164,7 @@ async function main() {
             },
             reconnect: reconnectResult.json,
             load: loadResult.json,
-            note: healthBefore ? 'health baseline probe executed before validation' : 'health baseline probe skipped'
+            note: 'health baseline probe removed; validation now uses direct health + reconnect + load checks only'
         }, null, 2));
     } finally {
         await instance.shutdown('redis-validation');

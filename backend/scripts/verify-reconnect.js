@@ -63,16 +63,109 @@ async function ensureHealth(port) {
     return response.json;
 }
 
-async function login(port, username, role) {
+async function register(port, username, password, displayName) {
+    const response = await requestJson({
+        method: 'POST',
+        path: '/api/auth/register',
+        port,
+        body: { username, password, displayName }
+    });
+
+    if (response.status !== 201 || !response.json?.token) {
+        throw new Error(`register failed for ${username}: ${response.status} ${response.text}`);
+    }
+
+    return response.json;
+}
+
+async function login(port, username, password) {
     const response = await requestJson({
         method: 'POST',
         path: '/api/auth/login',
         port,
-        body: { username, role }
+        body: { username, password }
     });
 
     if (response.status !== 200 || !response.json?.token) {
         throw new Error(`login failed for ${username}: ${response.status} ${response.text}`);
+    }
+
+    return response.json;
+}
+
+async function submitSellerApplication(port, token) {
+    const response = await requestJson({
+        method: 'POST',
+        path: '/api/auth/seller-application',
+        port,
+        token,
+        body: {
+            merchantType: 'enterprise',
+            companyName: 'Reconnect Merchant',
+            primaryCategory: 'jade',
+            secondaryCategory: 'collectibles',
+            contactName: 'Reconnect Admin',
+            contactPhone: '13800000000',
+            licenseNumber: `LIC-${Date.now()}`
+        }
+    });
+
+    if (response.status !== 200) {
+        throw new Error(`seller application failed: ${response.status} ${response.text}`);
+    }
+
+    return response.json;
+}
+
+async function issuePaymentToken(port, token, businessType, businessKey, amount) {
+    const response = await requestJson({
+        method: 'POST',
+        path: '/api/auth/payment-token',
+        port,
+        token,
+        body: {
+            businessType,
+            businessKey,
+            amount
+        }
+    });
+
+    if (response.status !== 201 || !response.json?.token) {
+        throw new Error(`issue payment token failed: ${response.status} ${response.text}`);
+    }
+
+    return response.json.token;
+}
+
+async function paySellerDeposit(port, token, amount = 6000) {
+    const paymentToken = await issuePaymentToken(port, token, 'seller_deposit', `seller_deposit_pay:self:${amount}`, amount);
+    const response = await requestJson({
+        method: 'POST',
+        path: '/api/auth/seller-deposit',
+        port,
+        token,
+        body: { amount, paymentToken }
+    });
+
+    if (response.status !== 200) {
+        throw new Error(`seller deposit payment failed: ${response.status} ${response.text}`);
+    }
+
+    return response.json;
+}
+
+async function topUpBidDeposit(port, token, amount = 3000) {
+    const paymentToken = await issuePaymentToken(port, token, 'bid_deposit', `bid_deposit_topup:self:${amount}`, amount);
+    const response = await requestJson({
+        method: 'POST',
+        path: '/api/auth/bid-deposit',
+        port,
+        token,
+        body: { amount, paymentToken }
+    });
+
+    if (response.status !== 200) {
+        throw new Error(`bid deposit top-up failed: ${response.status} ${response.text}`);
     }
 
     return response.json;
@@ -223,17 +316,24 @@ async function joinAndGetSnapshot({ socket, auctionId, lastVersion = 0 }) {
 async function main() {
     const port = parseNumber(process.env.LOAD_TEST_PORT, 3004);
     const healthBefore = await ensureHealth(port);
-    const admin = await login(port, `reconnect-admin-${Date.now()}`, 'admin');
-    const bidder = await login(port, `reconnect-user-${Date.now()}`, 'user');
+    const adminUsername = `reconnect-admin-${Date.now()}`;
+    const bidderUsername = `reconnect-user-${Date.now()}`;
+    const password = 'Passw0rd!';
+    const admin = await register(port, adminUsername, password, adminUsername);
+    const bidder = await register(port, bidderUsername, password, bidderUsername);
+    await submitSellerApplication(port, admin.token);
+    const merchantAdmin = await paySellerDeposit(port, admin.token);
+    await topUpBidDeposit(port, admin.token);
+    await topUpBidDeposit(port, bidder.token);
 
     const createdAuction = await createAuction({
         port,
-        token: admin.token,
+        token: merchantAdmin.token || admin.token,
         title: `Reconnect Verification ${Date.now()}`
     });
     await startAuction({
         port,
-        token: admin.token,
+        token: merchantAdmin.token || admin.token,
         auctionId: createdAuction.id
     });
 

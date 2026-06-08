@@ -1,0 +1,6 @@
+<resources>
+    <color name="app_background">#F5EEE3</color>
+    <color name="panel_background">#FFF8EF</color>
+    <color name="text_primary">#2A1A0F</color>
+    <color name="text_muted">#6E5A4D</color>
+</resources>

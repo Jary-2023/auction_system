@@ -1,0 +1,90 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-main: #080b12;
+  --bg-page: #0b0f18;
+  --bg-card: #121824;
+  --bg-card-soft: #171e2b;
+  --border-soft: rgba(255, 255, 255, 0.08);
+  --primary: #ff2d55;
+  --primary-hover: #ff4770;
+  --purple: #7c4dff;
+  --green: #22c55e;
+  --gold: #f5b94c;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --text-main: #f8fafc;
+  --text-sub: #cbd5e1;
+  --text-muted: #64748b;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg-main);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 18% 8%, rgba(255, 45, 85, 0.14), transparent 28%),
+    radial-gradient(circle at 80% 0%, rgba(124, 77, 255, 0.13), transparent 26%),
+    linear-gradient(180deg, var(--bg-main), var(--bg-page));
+  color: var(--text-main);
+  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 999px;
+}
+
+@layer components {
+  .page-container {
+    @apply mx-auto w-full max-w-screen-md px-4 py-4;
+  }
+
+  .surface-border {
+    border: 1px solid var(--border-soft);
+  }
+
+  .glass-panel {
+    @apply backdrop-blur-xl surface-border shadow-card;
+    background: rgba(18, 24, 36, 0.85);
+  }
+
+  .interactive-card {
+    @apply transition duration-300 active:scale-[0.99] md:hover:-translate-y-1 md:hover:shadow-glow;
+  }
+
+  .interactive-card:hover {
+    border-color: rgba(255, 45, 85, 0.45);
+  }
+
+  .safe-bottom {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 88px);
+  }
+}

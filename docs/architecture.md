@@ -4,8 +4,8 @@
 
 - 前端：React 单应用，包含后台端与用户端 H5
 - 后端：Express + Socket.IO 单体服务
-- 数据层：SQLite 默认落地，本地可直接运行；架构兼容 PostgreSQL
-- 缓存层：Redis 可选，未配置时回退到内存实现
+- 数据层：默认使用 PostgreSQL；开发和部署统一按 PostgreSQL 维护
+- 缓存层：默认使用 Redis；本地缺失时才回退到内存实现
 
 ## 数据流
 

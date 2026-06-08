@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Auction System</string>
+    <string name="address_label">服务器地址</string>
+    <string name="address_hint">例如 10.198.183.43:3000</string>
+    <string name="open_button">打开</string>
+    <string name="reload_button">刷新</string>
+    <string name="reset_button">重置</string>
+    <string name="status_idle">等待连接</string>
+    <string name="status_loading">加载中: %1$s</string>
+    <string name="status_connected">已连接: %1$s</string>
+</resources>

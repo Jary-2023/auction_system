@@ -58,6 +58,11 @@ module.exports = (sequelize) => sequelize.define('Auction', {
         type: DataTypes.DATE,
         allowNull: false
     },
+    durationMinutes: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 30
+    },
     extensionSeconds: {
         type: DataTypes.INTEGER,
         allowNull: false,

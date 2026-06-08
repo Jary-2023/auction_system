@@ -2,6 +2,7 @@ const AUCTION_STATUS = {
     DRAFT: 'DRAFT',
     SCHEDULED: 'SCHEDULED',
     ACTIVE: 'ACTIVE',
+    PAUSED: 'PAUSED',
     EXTENDED: 'EXTENDED',
     SOLD: 'SOLD',
     CANCELLED: 'CANCELLED',
@@ -9,25 +10,37 @@ const AUCTION_STATUS = {
 };
 
 const USER_ROLES = {
-    ADMIN: 'admin',
-    USER: 'user'
+    USER: 'user',
+    MERCHANT_ADMIN: 'merchant_admin',
+    PLATFORM_ADMIN: 'platform_admin'
+};
+
+const USER_ACCOUNT_STATUS = {
+    PENDING: 'PENDING',
+    ACTIVE: 'ACTIVE',
+    DISABLED: 'DISABLED'
 };
 
 const PAYMENT_STATUS = {
     PENDING: 'PENDING',
-    PAID: 'PAID'
+    PAID: 'PAID',
+    FAILED: 'FAILED',
+    REFUNDED: 'REFUNDED',
+    CANCELLED: 'CANCELLED'
 };
 
 const SHIPPING_STATUS = {
     PENDING: 'PENDING',
     PREPARING: 'PREPARING',
     SHIPPED: 'SHIPPED',
-    DELIVERED: 'DELIVERED'
+    DELIVERED: 'DELIVERED',
+    AFTER_SALE: 'AFTER_SALE'
 };
 
 module.exports = {
     AUCTION_STATUS,
     USER_ROLES,
+    USER_ACCOUNT_STATUS,
     PAYMENT_STATUS,
     SHIPPING_STATUS
 };

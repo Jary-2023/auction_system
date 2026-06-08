@@ -4,6 +4,21 @@ const dotenv = require('dotenv');
 
 const backendRoot = path.resolve(__dirname, '..', '..');
 const nodeEnv = process.env.NODE_ENV || 'development';
+const protectedKeys = new Set(
+    [
+        'NODE_ENV',
+        'DATABASE_DIALECT',
+        'DATABASE_URL',
+        'DATABASE_WRITE_URL',
+        'DATABASE_READ_URL',
+        'DB_SYNC_MODE',
+        'REDIS_URL',
+        'REDIS_READ_URL',
+        'REDIS_WRITE_URL',
+        'REDIS_PUBSUB_URL',
+        'SQLITE_STORAGE'
+    ].filter((key) => Object.prototype.hasOwnProperty.call(process.env, key))
+);
 
 [
     '.env',
@@ -13,7 +28,13 @@ const nodeEnv = process.env.NODE_ENV || 'development';
 ].forEach((filename) => {
     const fullPath = path.join(backendRoot, filename);
     if (fs.existsSync(fullPath)) {
-        dotenv.config({ path: fullPath, override: true });
+        const parsed = dotenv.parse(fs.readFileSync(fullPath));
+        Object.entries(parsed).forEach(([key, value]) => {
+            if (protectedKeys.has(key)) {
+                return;
+            }
+            process.env[key] = value;
+        });
     }
 });
 

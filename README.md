@@ -108,7 +108,36 @@ LOCAL_CACHE_TTL_MS=250
 
 ## 本地运行
 
-### 1. 启动后端
+### 1. 一键启动
+
+推荐直接使用项目根目录下的 PowerShell 脚本：
+
+```powershell
+.\start-auction.ps1
+```
+
+脚本会自动：
+
+- 停掉占用 `3001` 和 `5173` 的旧进程
+- 使用 `test` 环境启动后端
+- 使用 Vite 开发模式启动前端
+- 自动打开浏览器
+
+如果你只想重启服务、不自动打开浏览器，可以运行：
+
+```powershell
+.\restart-local.ps1
+```
+
+如果要显式指定后端环境：
+
+```powershell
+.\restart-local.ps1 -BackendEnv test
+.\restart-local.ps1 -BackendEnv development
+.\restart-local.ps1 -BackendEnv production
+```
+
+### 2. 手动启动后端
 
 开发环境：
 
@@ -131,22 +160,16 @@ cd backend
 npm run start:prod
 ```
 
-Windows PowerShell 也可以直接使用脚本：
-
-```powershell
-.\scripts\start-backend.ps1
-```
-
-### 2. 启动前端
+### 3. 手动启动前端
 
 ```bash
 cd frontend
-npm start
+npm run dev
 ```
 
 默认端口：
 
-- 前端：`http://localhost:3000`
+- 前端：`http://localhost:5173`
 - 后端：`http://localhost:3001`
 
 ## Docker 部署

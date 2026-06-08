@@ -7,6 +7,9 @@ async function addColumnIfMissing(queryInterface, tableName, columnName, definit
 
 async function up(queryInterface, Sequelize) {
     const { DataTypes } = Sequelize;
+    const { queryGenerator } = queryInterface;
+    const quoteTable = (tableName) => queryGenerator.quoteTable(tableName);
+    const quoteIdentifier = (identifier) => queryGenerator.quoteIdentifier(identifier);
 
     await addColumnIfMissing(queryInterface, 'Auctions', 'liveRoomId', {
         type: DataTypes.STRING,
@@ -25,11 +28,11 @@ async function up(queryInterface, Sequelize) {
     });
 
     await queryInterface.sequelize.query(`
-        UPDATE Auctions
+        UPDATE ${quoteTable('Auctions')}
         SET
-            liveRoomId = COALESCE(liveRoomId, 'room-' || sellerId),
-            liveRoomTitle = COALESCE(liveRoomTitle, title),
-            lotOrder = COALESCE(lotOrder, id)
+            ${quoteIdentifier('liveRoomId')} = COALESCE(${quoteIdentifier('liveRoomId')}, 'room-' || ${quoteIdentifier('sellerId')}),
+            ${quoteIdentifier('liveRoomTitle')} = COALESCE(${quoteIdentifier('liveRoomTitle')}, ${quoteIdentifier('title')}),
+            ${quoteIdentifier('lotOrder')} = COALESCE(${quoteIdentifier('lotOrder')}, ${quoteIdentifier('id')})
     `);
 
     const dialect = queryInterface.sequelize.getDialect();

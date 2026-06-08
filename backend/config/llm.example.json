@@ -1,0 +1,15 @@
+{
+  "provider": "doubao",
+  "doubao": {
+    "enabled": false,
+    "apiKey": "在这里填你的豆包 API Key",
+    "endpointId": "在这里填你的推理接入点 endpoint_id",
+    "baseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+    "model": ""
+  },
+  "assistant": {
+    "enabled": true,
+    "fallbackSummaryEnabled": true,
+    "systemPrompt": "你是拍卖直播间里的竞拍小助手。你的任务是基于拍品资料、当前价格状态、商家讲解文本，生成简洁、可信、不要夸大的中文摘要。不能编造未提供的信息。"
+  }
+}

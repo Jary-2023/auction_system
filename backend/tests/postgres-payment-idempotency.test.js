@@ -280,7 +280,7 @@ test('postgres: concurrent payOrder requests on the same order produce one succe
     }
 });
 
-test.skip('postgres: concurrent payOrder requests with different tokens on the same order allow only one paid result', { concurrency: false }, async () => {
+test('postgres: concurrent payOrder requests with different tokens on the same order allow only one paid result', { concurrency: false }, async () => {
     const context = await buildContext();
     try {
         const buyer = await models.User.create({
