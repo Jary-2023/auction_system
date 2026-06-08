@@ -241,6 +241,7 @@ Current direct validation evidence from this round:
 - failover recovery cache invalidation automated test passed
 - admin ops recovery endpoint automated test passed
 - payment post-action queue retry / DLQ automated test passed
+- dedicated PostgreSQL idempotency tests passed
 
 Validated behavior includes:
 
@@ -260,6 +261,10 @@ Additional runtime validation:
 - single local `/api/health` latency sample: `7ms`
 - load suite completed on local backend and produced a report at:
   - `backend/load-reports/load-report-20260608-133439.json`
+- dedicated PostgreSQL test database prepared successfully:
+  - database: `auction_system_test`
+- PostgreSQL-specific test command passed:
+  - `npm run test:postgres`
 
 Load result snapshot:
 
@@ -327,6 +332,25 @@ Important boundary:
 - the current local environment only has single PostgreSQL and single Redis
 - therefore real primary/replica lag testing and real DB automatic failover drill are not yet executable here
 - current implementation covers app-side contract, observability, and safe degraded behavior first
+
+## 8. Postgres Test Harness
+
+The project now has a dedicated PostgreSQL test path separate from the default SQLite fast-test path.
+
+Added commands:
+
+- `npm run test:postgres:prepare`
+- `npm run test:postgres`
+
+Current PostgreSQL test coverage:
+
+- payment idempotency on deposit top-up
+- payment idempotency on repeated order pay
+
+This means:
+
+- SQLite remains the fast local regression layer
+- PostgreSQL is now available for database-behavior validation on critical payment paths
 
 ## 8. Conclusion
 
