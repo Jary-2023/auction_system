@@ -148,3 +148,34 @@ test('postgres: order payment stays idempotent on repeated pay call', { concurre
     assert.equal(ledgers.length, 1);
     context.paymentIdempotencyService.shutdown();
 });
+
+test('postgres: seller deposit does not double charge with the same payment token', { concurrency: false }, async () => {
+    const context = await buildContext();
+    const user = await models.User.create({
+        username: `pg_seller_deposit_${Date.now()}`,
+        displayName: 'PG Seller Deposit User',
+        role: constants.USER_ROLES.USER,
+        sellerApplicationStatus: 'SUBMITTED',
+        sellerApplicationPayload: JSON.stringify({
+            quote: {
+                depositAmount: 6000
+            }
+        })
+    });
+
+    const issued = await issueToken(context.paymentIdempotencyService, {
+        businessType: 'seller_deposit',
+        businessKey: 'pg_seller_deposit_pay:self:6000',
+        userId: user.id,
+        amount: 6000
+    });
+
+    const first = await services.paySellerDeposit(user.id, 6000, issued.token, context.paymentIdempotencyService);
+    const second = await services.paySellerDeposit(user.id, 6000, issued.token, context.paymentIdempotencyService);
+    const ledgers = await models.DepositLedger.findAll({ where: { userId: user.id } });
+
+    assert.equal(first.role, constants.USER_ROLES.MERCHANT_ADMIN);
+    assert.equal(second.role, constants.USER_ROLES.MERCHANT_ADMIN);
+    assert.equal(ledgers.filter((entry) => entry.type === 'seller_deposit').length, 1);
+    context.paymentIdempotencyService.shutdown();
+});

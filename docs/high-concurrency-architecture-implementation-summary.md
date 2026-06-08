@@ -346,6 +346,18 @@ Current PostgreSQL test coverage:
 
 - payment idempotency on deposit top-up
 - payment idempotency on repeated order pay
+- seller deposit idempotency
+- bid deposit hold freeze / release / forfeit flow
+- order row-lock visible-after-commit behavior
+
+Current validated PostgreSQL result:
+
+- `npm run test:postgres` passed with 7 / 7 tests
+
+Boundary kept in this round:
+
+- a stricter `lock_timeout` conflict test was attempted but not kept in the final suite
+- the stable retained assertion is the row-lock commit visibility behavior
 
 This means:
 

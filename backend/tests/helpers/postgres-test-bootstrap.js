@@ -1,5 +1,13 @@
 const path = require('path');
 
+function clearModule(modulePath) {
+    try {
+        delete require.cache[require.resolve(modulePath)];
+    } catch (_error) {
+        // ignore cache miss
+    }
+}
+
 function loadPostgresTestEnv() {
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_DIALECT = 'postgres';
@@ -14,9 +22,19 @@ function loadPostgresTestEnv() {
 async function preparePostgresTestDatabase() {
     loadPostgresTestEnv();
 
-    const { runMigrations } = require(path.resolve(__dirname, '../../scripts/migrate-core'));
-    const { sequelize } = require(path.resolve(__dirname, '../../src/models'));
-    const { assertCriticalSchema } = require(path.resolve(__dirname, '../../src/services/schemaIntegrityService'));
+    const migrateCorePath = path.resolve(__dirname, '../../scripts/migrate-core');
+    const modelsPath = path.resolve(__dirname, '../../src/models');
+    const databasePath = path.resolve(__dirname, '../../src/config/database');
+    const schemaIntegrityPath = path.resolve(__dirname, '../../src/services/schemaIntegrityService');
+
+    clearModule(modelsPath);
+    clearModule(databasePath);
+    clearModule(schemaIntegrityPath);
+    clearModule(migrateCorePath);
+
+    const { runMigrations } = require(migrateCorePath);
+    const { sequelize } = require(modelsPath);
+    const { assertCriticalSchema } = require(schemaIntegrityPath);
 
     await runMigrations({ allowSyncFallback: true });
     await assertCriticalSchema(sequelize);
