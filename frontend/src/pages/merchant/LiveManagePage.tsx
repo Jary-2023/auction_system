@@ -197,6 +197,13 @@ function getNextLotSwitchSeconds(auction: MerchantAuction | null, serverNow = Da
   return Math.max(0, Math.floor((switchAtMs - serverNow) / 1000));
 }
 
+function getNextLotDelayHelpText(enabled: boolean, seconds: number) {
+  if (!enabled) {
+    return '当前拍品结束后不会自动切到下一件，需要商家手动开始下一件拍品。';
+  }
+  return `当前拍品结束后，系统会等待 ${seconds} 秒，再自动切到下一件拍品。`;
+}
+
 function getAuctionProgressPercent(auction: MerchantAuction | null, serverNow: number) {
   if (!auction?.startTime || !auction?.endTime) return 0;
   const start = new Date(auction.startTime).getTime();
@@ -983,6 +990,21 @@ export function LiveManagePage() {
         >
           {cameraPreviewEnabled ? <CameraOff className="h-4 w-4" /> : <Camera className="h-4 w-4" />}
           {cameraPreviewEnabled ? '关闭摄像头' : '打开摄像头'}
+        </AppButton>
+        <AppButton
+          variant={assistantListening ? 'outline' : 'secondary'}
+          className={assistantListening ? 'border-black/15 bg-white text-black hover:bg-black/[0.03]' : undefined}
+          onClick={() => {
+            if (assistantListening) {
+              handleStopAssistantSpeech();
+              return;
+            }
+            void handleStartAssistantSpeech();
+          }}
+          disabled={!assistantSpeechSupported || assistantSpeechBusy || !selectedRoom}
+        >
+          {assistantListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+          {assistantListening ? '关闭直播麦克风' : '打开直播麦克风'}
         </AppButton>
         <AppButton variant="secondary" onClick={() => setActiveModal('stream')} disabled={!selectedRoom}>
           <Video className="h-4 w-4" />

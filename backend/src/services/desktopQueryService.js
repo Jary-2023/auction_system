@@ -186,6 +186,15 @@ class DesktopQueryService {
         }
 
         const metrics = await this.getAuctionRealtimeMetrics(auction.id);
+        const streamSession = auction.liveRoomId
+            ? await LiveStreamSession.findOne({
+                where: {
+                    liveRoomId: auction.liveRoomId,
+                    status: 'LIVE'
+                },
+                order: [['createdAt', 'DESC']]
+            })
+            : null;
         const [favorite, reminder, favoriteCount] = await Promise.all([
             user ? AuctionFavorite.findOne({ where: { auctionId: Number(auctionId), userId: user.id } }) : null,
             user ? AuctionReminder.findOne({ where: { auctionId: Number(auctionId), userId: user.id } }) : null,
@@ -214,6 +223,7 @@ class DesktopQueryService {
             reminderEnabled: Boolean(reminder?.enabled),
             countdownSeconds: Math.max(0, Math.floor((new Date(auction.endTime).getTime() - Date.now()) / 1000)),
             highestBidderId: auction.highestBidderId || null,
+            livePlaybackUrl: streamSession?.playbackUrl || '',
             bidHistory: (auction.bids || []).map((bid) => ({
                 id: String(bid.id),
                 bidPrice: formatMoney(bid.bidPrice),

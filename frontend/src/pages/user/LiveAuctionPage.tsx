@@ -14,12 +14,10 @@ import {
   favoriteAuction,
   getAuctionComments,
   getDesktopLotDetail,
-  getLiveStreamSettings,
   getMerchantLiveRoom,
   likeAuction,
   listDesktopLiveRooms,
   listAuctionAssistantSessions,
-  listLivePlaybackRecords,
   placeBid,
   sendAuctionComment,
   unfavoriteAuction,
@@ -263,6 +261,7 @@ export function LiveAuctionPage() {
   const assistantDragRef = useRef<{ pointerId: number; offsetX: number; offsetY: number; startX: number; startY: number; dragged: boolean; containerLeft: number; containerTop: number; containerWidth: number; containerHeight: number; mode: 'button' | 'panel' } | null>(null);
   const previousCountdownRef = useRef<number | null>(null);
   const previousStatusRef = useRef('');
+  const hasHydratedCountdownRef = useRef(false);
   const pendingNextLotTimerRef = useRef<number | null>(null);
   const saleFlashActiveRef = useRef(false);
   const saleFlashShownLotRef = useRef('');
@@ -364,27 +363,9 @@ export function LiveAuctionPage() {
           listDesktopLiveRooms().catch(() => []),
         ]);
 
-        const currentLiveRoomSummary = liveRooms.find(
-          (room) => String(room.currentAuctionId || '') === String(lotId) || String(room.id || '') === String(detail.liveRoomId || ''),
-        );
-
         const nextRoomDetail = detail.liveRoomId
           ? await getMerchantLiveRoom(String(detail.liveRoomId)).catch(() => null)
           : null;
-
-        let nextPlaybackUrl = '';
-
-        if (currentLiveRoomSummary?.id) {
-          const streamSettings = await getLiveStreamSettings(currentLiveRoomSummary.id).catch(() => null);
-          nextPlaybackUrl = streamSettings?.session?.playbackUrl
-            || streamSettings?.session?.playbackRecords?.[0]?.playbackUrl
-            || '';
-
-          if (!nextPlaybackUrl) {
-            const playbackRecords = await listLivePlaybackRecords(currentLiveRoomSummary.id).catch(() => []);
-            nextPlaybackUrl = playbackRecords[0]?.playbackUrl || '';
-          }
-        }
 
         if (!active) return;
         setLot(detail);
@@ -401,7 +382,7 @@ export function LiveAuctionPage() {
           setAssistantSessions([]);
           setAssistantSessionId('');
         }
-        setLivePlaybackUrl(nextPlaybackUrl);
+        setLivePlaybackUrl(detail.livePlaybackUrl || '');
         setPanelSnap('closed');
         setPanelHeight(SNAP_HEIGHTS.half);
         setShowBidDetails(false);
@@ -493,7 +474,7 @@ export function LiveAuctionPage() {
           ? { ...item, countdownSeconds: nextSeconds, endTime: payload.endTime || item.endTime }
           : item
       )));
-      if (nextEndTime > previousEndTime + 500) {
+      if (hasHydratedCountdownRef.current && nextEndTime > previousEndTime + 500) {
         const extensionSeconds = Math.max(1, Math.round((nextEndTime - previousEndTime) / 1000));
         showEventToast({
           tone: 'warning',
@@ -525,7 +506,7 @@ export function LiveAuctionPage() {
       if (String(payload.auctionId || '') !== String(lotId)) {
         return;
       }
-      if (String(payload.status || '').toUpperCase() === 'EXTENDED') {
+      if (hasHydratedCountdownRef.current && String(payload.status || '').toUpperCase() === 'EXTENDED') {
         showEventToast({
           tone: 'warning',
           title: '竞拍延时',
@@ -705,6 +686,7 @@ export function LiveAuctionPage() {
 
     previousCountdownRef.current = seconds;
     previousStatusRef.current = status;
+    hasHydratedCountdownRef.current = true;
   }, [lot]);
 
   const canBid = isCurrentAuction(lot?.status, lot?.countdownSeconds);
