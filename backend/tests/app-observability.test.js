@@ -25,9 +25,17 @@ function createServices() {
                     cacheReads: 10,
                     cacheWrites: 4,
                     cacheMode: 'redis-layered',
+                    cacheModeDetail: 'redis-layered',
                     redisEnabled: true,
+                    redisReplicaLagMs: 180,
+                    redisReplicaLagThresholdMs: 100,
+                    redisReplicaHealthy: false,
+                    redisReplicaLagFallbacks: 2,
+                    redisForcedPrimaryReads: 5,
                     averageBidMs: 18.5,
-                    failureByCode: { BID_REJECTED: 1 }
+                    failureByCode: { BID_REJECTED: 1 },
+                    lastRedisErrorAt: '2026-06-09T10:00:00.000Z',
+                    lastRedisErrorMessage: 'READONLY You can\'t write against a read only replica.'
                 };
             }
         },
@@ -150,9 +158,12 @@ test('health endpoint exposes database HA fields and merged observability metric
     assert.equal(typeof payload.database.readWriteSeparated, 'boolean');
     assert.equal(typeof payload.database.degradedMode, 'boolean');
     assert.equal(typeof payload.database.failoverInProgress, 'boolean');
+    assert.equal(typeof payload.cache.replicaHealthy, 'boolean');
+    assert.equal(payload.cache.replicaLagMs, Number(env.redisReplicaLagMs || 0));
     assert.equal(payload.metrics.snapshotCount, 5);
     assert.equal(payload.metrics.bidRequests, 3);
     assert.equal(payload.metrics.paymentPostActions.enqueued, 2);
+    assert.equal(payload.metrics.redisReplicaLagFallbacks, 2);
   });
 
 test('metrics endpoint exports prometheus style counters', async () => {
@@ -165,6 +176,7 @@ test('metrics endpoint exports prometheus style counters', async () => {
     assert.match(response.body, /auction_sync_snapshotCount 5/);
     assert.match(response.body, /auction_database_failoverInProgress [01]/);
     assert.match(response.body, /auction_paymentPostActions_enqueued 2/);
+    assert.match(response.body, /auction_cacheInfra_redisReplicaHealthy [01]/);
 });
 
 test('bid write path is rejected during database failover mode', async () => {

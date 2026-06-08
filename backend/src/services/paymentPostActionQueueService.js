@@ -1,15 +1,27 @@
+const env = require('../config/env');
+const { sequelize } = require('../models');
+const { PgAsyncQueueService } = require('./pgAsyncQueueService');
+
 const DEFAULT_QUEUE_KEY = 'queue:payment:post-actions';
 const DEFAULT_DLQ_KEY = 'queue:payment:post-actions:dlq';
 const DEFAULT_DEDUPE_KEY_PREFIX = 'queue:payment:post-actions:dedupe:';
 const DEFAULT_POLL_INTERVAL_MS = 1000;
 const DEFAULT_TTL_SECONDS = 24 * 60 * 60;
 const DEFAULT_MAX_ATTEMPTS = 5;
-const BASE_RETRY_DELAY_MS = 1000;
+const RETRY_DELAYS_MS = [1000, 5000, 30000, 5 * 60 * 1000];
+const DEFAULT_QUEUE_NAME = 'payment_post_actions';
 
 class PaymentPostActionQueueService {
-    constructor(cacheService, handlers = {}) {
+    constructor(cacheService, handlers = {}, options = {}) {
         this.cacheService = cacheService;
         this.handlers = handlers;
+        this.usePg = sequelize.getDialect() === 'postgres' && env.pgAsyncEnabled;
+        this.pgQueue = this.usePg
+            ? new PgAsyncQueueService(handlers, {
+                ...options,
+                workerId: options.workerId || 'payment-post-actions'
+            })
+            : null;
         this.pollTimer = null;
         this.processing = false;
         this.metrics = {
@@ -21,15 +33,24 @@ class PaymentPostActionQueueService {
             handlerFailures: 0,
             lastProcessedAt: null,
             lastFailureAt: null,
-            lastDlqAt: null
+            lastDlqAt: null,
+            mode: this.usePg ? 'postgres' : 'redis'
         };
     }
 
+    setHandlers(handlers = {}) {
+        this.handlers = handlers;
+        this.pgQueue?.setHandlers?.(handlers);
+    }
+
     start() {
+        if (this.usePg) {
+            void this.pgQueue.start();
+            return;
+        }
         if (this.pollTimer) {
             return;
         }
-
         this.pollTimer = setInterval(() => {
             this.processQueue().catch(() => {});
         }, DEFAULT_POLL_INTERVAL_MS);
@@ -39,10 +60,14 @@ class PaymentPostActionQueueService {
     }
 
     stop() {
+        if (this.usePg) {
+            return this.pgQueue.stop();
+        }
         if (this.pollTimer) {
             clearInterval(this.pollTimer);
             this.pollTimer = null;
         }
+        return undefined;
     }
 
     buildDedupeKey(dedupeKey) {
@@ -50,6 +75,19 @@ class PaymentPostActionQueueService {
     }
 
     async enqueue(task) {
+        if (this.usePg) {
+            const result = await this.pgQueue.enqueue({
+                queueName: DEFAULT_QUEUE_NAME,
+                type: task?.type,
+                dedupeKey: task?.dedupeKey,
+                partitionKey: task?.payload?.orderId || task?.dedupeKey || task?.type,
+                payload: task?.payload || {},
+                maxAttempts: DEFAULT_MAX_ATTEMPTS
+            });
+            this.syncPgMetrics();
+            return result;
+        }
+
         const normalized = {
             type: String(task?.type || '').trim(),
             dedupeKey: String(task?.dedupeKey || '').trim(),
@@ -93,6 +131,12 @@ class PaymentPostActionQueueService {
     }
 
     async processQueue() {
+        if (this.usePg) {
+            await this.pgQueue.processQueues();
+            this.syncPgMetrics();
+            return;
+        }
+
         if (this.processing) {
             return;
         }
@@ -158,13 +202,19 @@ class PaymentPostActionQueueService {
             }
 
             this.metrics.retried += 1;
+            const nextDelayMs = this.getRetryDelayMs(attempts);
             await this.cacheService.appendJsonItem(DEFAULT_QUEUE_KEY, {
                 ...item,
                 attempts,
                 lastError: error.message,
-                nextVisibleAt: Date.now() + (BASE_RETRY_DELAY_MS * attempts)
+                nextVisibleAt: Date.now() + nextDelayMs
             }, DEFAULT_TTL_SECONDS);
         }
+    }
+
+    getRetryDelayMs(attempts) {
+        const normalizedAttempts = Math.max(1, Number(attempts || 1));
+        return RETRY_DELAYS_MS[Math.min(normalizedAttempts - 1, RETRY_DELAYS_MS.length - 1)];
     }
 
     async moveToDlq(item, errorMessage) {
@@ -184,7 +234,26 @@ class PaymentPostActionQueueService {
         }, DEFAULT_TTL_SECONDS);
     }
 
+    syncPgMetrics() {
+        if (!this.pgQueue) {
+            return;
+        }
+        const snapshot = this.pgQueue.getMetricsSnapshot();
+        this.metrics.enqueued = snapshot.enqueued;
+        this.metrics.deduped = snapshot.deduped;
+        this.metrics.processed = snapshot.processed;
+        this.metrics.retried = snapshot.retried;
+        this.metrics.dlq = snapshot.dlq;
+        this.metrics.lastProcessedAt = snapshot.lastProcessedAt;
+        this.metrics.lastFailureAt = snapshot.lastFailureAt;
+        this.metrics.lastDlqAt = snapshot.lastDlqAt;
+        this.metrics.mode = 'postgres';
+    }
+
     getMetricsSnapshot() {
+        if (this.usePg) {
+            this.syncPgMetrics();
+        }
         return {
             ...this.metrics
         };

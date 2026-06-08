@@ -110,6 +110,7 @@ function createApp(services) {
         const metrics = services.cacheService.getMetricsSnapshot();
         const syncMetrics = services.syncService?.getEventCounters?.() || {};
         const paymentPostActionMetrics = services.paymentPostActionQueueService?.getMetricsSnapshot?.() || {};
+        const settlementWorkerMetrics = services.settlementWorkerService?.getMetricsSnapshot?.() || {};
         const lastFailoverRecovery = services.cacheService?.getLocalEntry?.('cache:failover:recovery:last') || null;
         const rooms = services.realtime?.io?.sockets?.adapter?.rooms;
         const auctionRoomEntries = rooms
@@ -135,6 +136,7 @@ function createApp(services) {
             },
             cache: {
                 mode: metrics.cacheMode,
+                modeDetail: metrics.cacheModeDetail,
                 redisEnabled: metrics.redisEnabled,
                 localCacheTtlMs: env.localCacheTtlMs,
                 silentResyncMs: env.realtimeSilentResyncMs,
@@ -142,17 +144,23 @@ function createApp(services) {
                 redisReadUrl: env.redisReadUrl || null,
                 redisWriteUrl: env.redisWriteUrl || null,
                 redisPubSubUrl: env.redisPubSubUrl || null,
+                replicaLagMs: Number(env.redisReplicaLagMs || 0),
+                replicaLagThresholdMs: Number(env.redisReplicaLagThresholdMs || 0),
+                replicaHealthy: Number(env.redisReplicaLagMs || 0) <= Math.max(0, Number(env.redisReplicaLagThresholdMs || 0)),
                 readWriteSeparated: Boolean(env.redisReadUrl && env.redisWriteUrl && env.redisReadUrl !== env.redisWriteUrl),
                 readWriteSeparationMode: Boolean(env.redisReadUrl && env.redisWriteUrl && env.redisReadUrl !== env.redisWriteUrl)
                     ? 'physical-separated'
                     : 'single-instance',
                 bidWindowMs: 200,
-                failoverRecovery: lastFailoverRecovery
+                failoverRecovery: lastFailoverRecovery,
+                lastRedisErrorAt: metrics.lastRedisErrorAt || null,
+                lastRedisErrorMessage: metrics.lastRedisErrorMessage || null
             },
             metrics: {
                 ...metrics,
                 ...syncMetrics,
-                paymentPostActions: paymentPostActionMetrics
+                paymentPostActions: paymentPostActionMetrics,
+                settlementWorker: settlementWorkerMetrics
             },
             alerting: services.alertService?.getStatusSnapshot?.() || {
                 configured: false
@@ -172,11 +180,13 @@ function createApp(services) {
         const cacheMetrics = services.cacheService.getMetricsSnapshot();
         const syncMetrics = services.syncService?.getEventCounters?.() || {};
         const paymentPostActionMetrics = services.paymentPostActionQueueService?.getMetricsSnapshot?.() || {};
+        const settlementWorkerMetrics = services.settlementWorkerService?.getMetricsSnapshot?.() || {};
         const alertStatus = services.alertService?.getStatusSnapshot?.() || {};
         const payload = toPrometheusMetrics({
             cache: cacheMetrics,
             sync: syncMetrics,
             paymentPostActions: paymentPostActionMetrics,
+            settlementWorker: settlementWorkerMetrics,
             alerting: {
                 configured: alertStatus.configured ? 1 : 0,
                 hasReceiver: alertStatus.hasReceiver ? 1 : 0,
@@ -187,6 +197,11 @@ function createApp(services) {
                 degradedMode: env.databaseDegradedMode ? 1 : 0,
                 failoverInProgress: env.databaseFailoverInProgress ? 1 : 0,
                 readWriteSeparated: env.databaseWriterUrl && env.databaseReaderUrl && env.databaseWriterUrl !== env.databaseReaderUrl ? 1 : 0
+            },
+            cacheInfra: {
+                redisReplicaLagMs: Number(env.redisReplicaLagMs || 0),
+                redisReplicaLagThresholdMs: Number(env.redisReplicaLagThresholdMs || 0),
+                redisReplicaHealthy: Number(env.redisReplicaLagMs || 0) <= Math.max(0, Number(env.redisReplicaLagThresholdMs || 0)) ? 1 : 0
             }
         });
         res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');

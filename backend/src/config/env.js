@@ -50,6 +50,16 @@ function parseString(value, fallback = '') {
     return value.trim();
 }
 
+function parseList(value) {
+    if (typeof value !== 'string') {
+        return [];
+    }
+    return value
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+}
+
 function resolveDatabaseSyncMode() {
     if (process.env.DB_SYNC_MODE) {
         return process.env.DB_SYNC_MODE;
@@ -82,10 +92,20 @@ module.exports = {
     databaseFailoverInProgress: process.env.DATABASE_FAILOVER_IN_PROGRESS === 'true',
     databaseLastFailoverAt: parseString(process.env.DATABASE_LAST_FAILOVER_AT),
     databaseLastFailoverReason: parseString(process.env.DATABASE_LAST_FAILOVER_REASON),
+    pgAsyncEnabled: process.env.PG_ASYNC_ENABLED === 'true',
+    pgAsyncPollIntervalMs: parseInteger(process.env.PG_ASYNC_POLL_INTERVAL_MS, 1000),
+    pgAsyncBatchSize: parseInteger(process.env.PG_ASYNC_BATCH_SIZE, 16),
+    pgWorkerIndex: parseInteger(process.env.PG_WORKER_INDEX, 0),
+    pgWorkerCount: Math.max(1, parseInteger(process.env.PG_WORKER_COUNT, 1)),
+    pgNodeId: parseString(process.env.PG_NODE_ID, `${process.pid}`),
     redisUrl: parseString(process.env.REDIS_URL),
     redisReadUrl: parseString(process.env.REDIS_READ_URL || process.env.REDIS_URL),
     redisWriteUrl: parseString(process.env.REDIS_WRITE_URL || process.env.REDIS_URL),
     redisPubSubUrl: parseString(process.env.REDIS_PUBSUB_URL || process.env.REDIS_URL),
+    redisShardReadUrls: parseList(process.env.REDIS_SHARD_READ_URLS),
+    redisShardWriteUrls: parseList(process.env.REDIS_SHARD_WRITE_URLS),
+    redisReplicaLagMs: parseInteger(process.env.REDIS_REPLICA_LAG_MS, 0),
+    redisReplicaLagThresholdMs: parseInteger(process.env.REDIS_REPLICA_LAG_THRESHOLD_MS, 100),
     localCacheTtlMs: parseInteger(process.env.LOCAL_CACHE_TTL_MS, 250),
     cacheTtlJitterRatio: parseInteger(process.env.CACHE_TTL_JITTER_PERCENT, 15) / 100,
     cacheNullTtlSeconds: parseInteger(process.env.CACHE_NULL_TTL_SECONDS, 5),
@@ -94,6 +114,7 @@ module.exports = {
     cacheRebuildRetryDelayMs: parseInteger(process.env.CACHE_REBUILD_RETRY_DELAY_MS, 25),
     ipProtectionTrustLocalhost: process.env.IP_PROTECTION_TRUST_LOCALHOST === 'true',
     socketAdapterEnabled: process.env.SOCKET_REDIS_ADAPTER === 'true',
+    socketPgBusEnabled: process.env.SOCKET_PG_BUS_ENABLED !== 'false',
     liveStreamProtocol: parseString(process.env.LIVE_STREAM_PROTOCOL, 'RTMP'),
     liveStreamProvider: parseString(process.env.LIVE_STREAM_PROVIDER, 'internal-config'),
     liveStreamIngestBaseUrl: parseString(process.env.LIVE_STREAM_INGEST_BASE_URL, 'rtmp://localhost/live'),

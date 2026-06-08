@@ -68,3 +68,58 @@ test('payment post-action queue dedupes repeated enqueue by the same business ke
     assert.equal(second.accepted, false);
     assert.equal(queue.getMetricsSnapshot().deduped, 1);
 });
+
+test('payment post-action queue uses staged retry backoff from design doc', async () => {
+    const cacheService = new CacheService();
+    const queue = new PaymentPostActionQueueService(cacheService, {
+        async ['order.payment.post_actions']() {
+            throw new Error('failed');
+        }
+    });
+
+    const originalNow = Date.now;
+    Date.now = () => 1_000_000;
+
+    try {
+        await queue.processItem({
+            type: 'order.payment.post_actions',
+            dedupeKey: 'order_payment_post_actions:3',
+            payload: { orderId: 3 },
+            attempts: 0
+        });
+        let retryItems = await cacheService.getJsonList('queue:payment:post-actions');
+        assert.equal(retryItems[0].nextVisibleAt, 1_001_000);
+
+        await cacheService.deleteKey('queue:payment:post-actions');
+        await queue.processItem({
+            type: 'order.payment.post_actions',
+            dedupeKey: 'order_payment_post_actions:3',
+            payload: { orderId: 3 },
+            attempts: 1
+        });
+        retryItems = await cacheService.getJsonList('queue:payment:post-actions');
+        assert.equal(retryItems[0].nextVisibleAt, 1_005_000);
+
+        await cacheService.deleteKey('queue:payment:post-actions');
+        await queue.processItem({
+            type: 'order.payment.post_actions',
+            dedupeKey: 'order_payment_post_actions:3',
+            payload: { orderId: 3 },
+            attempts: 2
+        });
+        retryItems = await cacheService.getJsonList('queue:payment:post-actions');
+        assert.equal(retryItems[0].nextVisibleAt, 1_030_000);
+
+        await cacheService.deleteKey('queue:payment:post-actions');
+        await queue.processItem({
+            type: 'order.payment.post_actions',
+            dedupeKey: 'order_payment_post_actions:3',
+            payload: { orderId: 3 },
+            attempts: 3
+        });
+        retryItems = await cacheService.getJsonList('queue:payment:post-actions');
+        assert.equal(retryItems[0].nextVisibleAt, 1_300_000);
+    } finally {
+        Date.now = originalNow;
+    }
+});

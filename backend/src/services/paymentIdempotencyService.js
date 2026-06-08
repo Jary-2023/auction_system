@@ -90,7 +90,7 @@ class PaymentIdempotencyService {
         });
 
         if (this.cacheService.redisEnabled) {
-            await this.cacheService.writeClient.set(buildRedisTokenKey(token), normalizedBusinessKey, {
+            await this.cacheService.getWriteClient(buildRedisTokenKey(token)).set(buildRedisTokenKey(token), normalizedBusinessKey, {
                 EX: expiresInSeconds
             });
         } else {
@@ -141,7 +141,7 @@ class PaymentIdempotencyService {
         }
 
         if (this.cacheService.redisEnabled) {
-            const result = await this.cacheService.writeClient.eval(LUA_CONSUME_PAYMENT_TOKEN, {
+            const result = await this.cacheService.getWriteClient(buildRedisTokenKey(token)).eval(LUA_CONSUME_PAYMENT_TOKEN, {
                 keys: [buildRedisTokenKey(token)],
                 arguments: [record.businessKey]
             });
