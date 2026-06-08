@@ -130,6 +130,8 @@ module.exports = {
     alertMessagePusherToken: parseString(process.env.ALERT_MESSAGE_PUSHER_TOKEN),
     alertMessagePusherChannel: parseString(process.env.ALERT_MESSAGE_PUSHER_CHANNEL, 'email'),
     alertEmailReceiver: parseString(process.env.ALERT_EMAIL_RECEIVER),
+    metricsAlertMonitorEnabled: process.env.METRICS_ALERT_MONITOR_ENABLED !== 'false',
+    metricsAlertMonitorIntervalMs: parseInteger(process.env.METRICS_ALERT_MONITOR_INTERVAL_MS, 60 * 1000),
     jwtSecret: parseString(process.env.JWT_SECRET, 'auction-master-secret'),
     corsOrigin: parseString(process.env.CORS_ORIGIN, '*'),
     sqliteStorage: parseString(process.env.SQLITE_STORAGE, './data/auction.sqlite'),

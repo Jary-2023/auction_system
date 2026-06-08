@@ -8,8 +8,11 @@ const { CacheService } = require('./services/cacheService');
 const { CacheConsistencyService } = require('./services/cacheConsistencyService');
 const { CacheInvalidationOutboxService } = require('./services/cacheInvalidationOutboxService');
 const { AlertService } = require('./services/alertService');
+const { MetricsAlertMonitorService } = require('./services/metricsAlertMonitorService');
 const { PaymentPostActionQueueService } = require('./services/paymentPostActionQueueService');
 const { createPaymentPostActionHandlers } = require('./services/paymentPostActionHandlers');
+const { PgRealtimeBusService } = require('./services/pgRealtimeBusService');
+const { SettlementWorkerService } = require('./services/settlementWorkerService');
 const { AuctionRealtimeStore } = require('./services/auctionRealtimeStore');
 const { AuctionService } = require('./services/auctionService');
 const { LiveRoomService } = require('./services/liveRoomService');
@@ -48,14 +51,17 @@ async function createServer() {
     const cacheInvalidationOutboxService = new CacheInvalidationOutboxService(cacheConsistencyService);
     const paymentIdempotencyService = new PaymentIdempotencyService(cacheService);
     const alertService = new AlertService(cacheService);
+    const pgRealtimeBusService = new PgRealtimeBusService();
     const paymentPostActionQueueService = new PaymentPostActionQueueService(
         cacheService,
         createPaymentPostActionHandlers()
     );
+    const settlementWorkerService = new SettlementWorkerService();
     cacheConsistencyService.outboxService = cacheInvalidationOutboxService;
     cacheConsistencyService.start();
     cacheInvalidationOutboxService.start();
     paymentPostActionQueueService.start();
+    settlementWorkerService.start();
     logger.info('createServer: cache consistency services started');
 
     const realtimeStore = new AuctionRealtimeStore(cacheService);
@@ -73,6 +79,13 @@ async function createServer() {
     const interactionService = new InteractionService({ cacheService, realtime: null });
     const merchantWorkspaceService = new MerchantWorkspaceService();
     const assistantTranscriptionService = new AssistantTranscriptionService();
+    const metricsAlertMonitorService = new MetricsAlertMonitorService({
+        cacheService,
+        syncService,
+        paymentPostActionQueueService,
+        settlementWorkerService,
+        alertService
+    });
     logger.info('createServer: domain services created');
     const financeWorkflowService = {
         listSettlementStatements,
@@ -102,6 +115,9 @@ async function createServer() {
         assistantTranscriptionService,
         paymentIdempotencyService,
         paymentPostActionQueueService,
+        pgRealtimeBusService,
+        settlementWorkerService,
+        metricsAlertMonitorService,
         alertService,
         financeWorkflowService,
         realtime: null
@@ -110,7 +126,13 @@ async function createServer() {
     const app = createApp(services);
     logger.info('createServer: express app created');
     const server = http.createServer(app);
-    const realtime = await createRealtime(server, { auctionService, bidService, syncService, cacheService });
+    const realtime = await createRealtime(server, {
+        auctionService,
+        bidService,
+        syncService,
+        cacheService,
+        pgRealtimeBusService
+    });
     logger.info('createServer: realtime created');
     services.realtime = realtime;
     auctionService.setRealtime(realtime);
@@ -122,6 +144,8 @@ async function createServer() {
 
     await auctionService.bootstrapSchedules();
     logger.info('createServer: auction schedules bootstrapped');
+    metricsAlertMonitorService.start();
+    logger.info('createServer: metrics alert monitor started');
 
     await new Promise((resolve) => {
         server.listen(env.port, () => {
@@ -152,6 +176,9 @@ async function createServer() {
         services.cacheConsistencyService?.stop?.();
         services.cacheInvalidationOutboxService?.stop?.();
         services.paymentPostActionQueueService?.stop?.();
+        services.pgRealtimeBusService?.stop?.();
+        services.settlementWorkerService?.stop?.();
+        services.metricsAlertMonitorService?.stop?.();
         services.paymentIdempotencyService?.shutdown?.();
         if (services.realtime?.close) {
             await services.realtime.close();

@@ -39,6 +39,8 @@ const createAccountLedger = require('./accountLedger');
 const createEscrowOrder = require('./escrowOrder');
 const createAuctionAssistantSession = require('./auctionAssistantSession');
 const createAuctionAssistantMessage = require('./auctionAssistantMessage');
+const createPgAsyncJob = require('./pgAsyncJob');
+const createPgRealtimeBroadcast = require('./pgRealtimeBroadcast');
 
 const User = createUser(sequelize);
 const LiveRoom = createLiveRoom(sequelize);
@@ -80,6 +82,8 @@ const AccountLedger = createAccountLedger(sequelize);
 const EscrowOrder = createEscrowOrder(sequelize);
 const AuctionAssistantSession = createAuctionAssistantSession(sequelize);
 const AuctionAssistantMessage = createAuctionAssistantMessage(sequelize);
+const PgAsyncJob = createPgAsyncJob(sequelize);
+const PgRealtimeBroadcast = createPgRealtimeBroadcast(sequelize);
 
 User.hasMany(LiveRoom, { foreignKey: 'sellerId', as: 'liveRooms' });
 LiveRoom.belongsTo(User, { foreignKey: 'sellerId', as: 'seller' });
@@ -250,5 +254,7 @@ module.exports = {
     EscrowOrder,
     AuctionAssistantSession,
     AuctionAssistantMessage,
+    PgAsyncJob,
+    PgRealtimeBroadcast,
     Order
 };

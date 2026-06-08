@@ -115,6 +115,50 @@ function createServices() {
                 };
             }
         },
+        metricsAlertMonitorService: {
+            getStatusSnapshot() {
+                return {
+                    enabled: true,
+                    running: true,
+                    pollIntervalMs: 60000,
+                    lastRunAt: '2026-06-09T10:10:00.000Z',
+                    lastFindingCount: 1,
+                    lastFindings: [{
+                        type: 'payment_post_actions_dlq',
+                        severity: 'error'
+                    }]
+                };
+            },
+            async runCheck() {
+                return {
+                    ok: true,
+                    manual: true,
+                    findings: [{
+                        type: 'payment_post_actions_dlq',
+                        severity: 'error'
+                    }],
+                    results: [{
+                        type: 'payment_post_actions_dlq',
+                        result: {
+                            delivered: true,
+                            throttled: false
+                        }
+                    }],
+                    snapshot: {
+                        capturedAt: '2026-06-09T10:11:00.000Z'
+                    }
+                };
+            },
+            async sendTestAlert() {
+                return {
+                    ok: true,
+                    result: {
+                        delivered: true,
+                        throttled: false
+                    }
+                };
+            }
+        },
         paymentPostActionQueueService: {
             getMetricsSnapshot() {
                 return {
@@ -366,6 +410,98 @@ test('platform admin can replay a dlq item through ops endpoint', async () => {
         assert.equal(payload.ok, true);
         assert.equal(payload.result.accepted, true);
         assert.equal(payload.result.replayedIndex, 0);
+    } finally {
+        User.findByPk = originalFindByPk;
+    }
+});
+
+test('platform admin can inspect metrics alert monitor status', async () => {
+    const originalFindByPk = User.findByPk;
+    User.findByPk = async () => ({
+        id: 1,
+        username: 'platform-admin',
+        role: 'platform_admin',
+        displayName: 'Platform Admin',
+        accountStatus: 'ACTIVE'
+    });
+
+    try {
+        const token = signToken({ id: 1, username: 'platform-admin', role: 'platform_admin' }, env.jwtSecret);
+        const app = createApp(createServices());
+        const response = await request(app, '/api/admin/ops/metrics-alerts/status', {
+            headers: {
+                Authorization: `Bearer ${token}`
+            }
+        });
+
+        assert.equal(response.status, 200);
+        const payload = JSON.parse(response.body);
+        assert.equal(payload.ok, true);
+        assert.equal(payload.status.enabled, true);
+        assert.equal(payload.status.lastFindingCount, 1);
+    } finally {
+        User.findByPk = originalFindByPk;
+    }
+});
+
+test('platform admin can run metrics alert monitor manually', async () => {
+    const originalFindByPk = User.findByPk;
+    User.findByPk = async () => ({
+        id: 1,
+        username: 'platform-admin',
+        role: 'platform_admin',
+        displayName: 'Platform Admin',
+        accountStatus: 'ACTIVE'
+    });
+
+    try {
+        const token = signToken({ id: 1, username: 'platform-admin', role: 'platform_admin' }, env.jwtSecret);
+        const app = createApp(createServices());
+        const response = await request(app, '/api/admin/ops/metrics-alerts/run', {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({})
+        });
+
+        assert.equal(response.status, 200);
+        const payload = JSON.parse(response.body);
+        assert.equal(payload.ok, true);
+        assert.equal(payload.manual, true);
+        assert.equal(payload.findings[0].type, 'payment_post_actions_dlq');
+    } finally {
+        User.findByPk = originalFindByPk;
+    }
+});
+
+test('platform admin can trigger metrics alert test email endpoint', async () => {
+    const originalFindByPk = User.findByPk;
+    User.findByPk = async () => ({
+        id: 1,
+        username: 'platform-admin',
+        role: 'platform_admin',
+        displayName: 'Platform Admin',
+        accountStatus: 'ACTIVE'
+    });
+
+    try {
+        const token = signToken({ id: 1, username: 'platform-admin', role: 'platform_admin' }, env.jwtSecret);
+        const app = createApp(createServices());
+        const response = await request(app, '/api/admin/ops/metrics-alerts/test-email', {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({})
+        });
+
+        assert.equal(response.status, 200);
+        const payload = JSON.parse(response.body);
+        assert.equal(payload.ok, true);
+        assert.equal(payload.result.delivered, true);
     } finally {
         User.findByPk = originalFindByPk;
     }

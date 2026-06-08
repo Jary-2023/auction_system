@@ -5,7 +5,7 @@ const env = require('../config/env');
 const { authenticateToken } = require('../services/authService');
 const { logger } = require('../lib/logger');
 
-async function createRealtime(httpServer, { auctionService, bidService, syncService, cacheService }) {
+async function createRealtime(httpServer, { auctionService, bidService, syncService, cacheService, pgRealtimeBusService = null }) {
     const io = new Server(httpServer, {
         cors: {
             origin: env.corsOrigin,
@@ -26,6 +26,18 @@ async function createRealtime(httpServer, { auctionService, bidService, syncServ
     let countdownInterval = null;
     let isClosing = false;
     const joinedAuctionIds = new Set();
+
+    async function publishDistributedEvent(event) {
+        await pgRealtimeBusService?.publish?.(event);
+    }
+
+    async function emitDistributedEvent(event) {
+        if (event.roomName) {
+            io.to(event.roomName).emit(event.eventName, event.payload);
+        } else if (event.targetUserId) {
+            io.to(`user:${event.targetUserId}`).emit(event.eventName, event.payload);
+        }
+    }
 
     async function safeRealtimeAction(action) {
         if (isClosing) {
@@ -185,6 +197,15 @@ async function createRealtime(httpServer, { auctionService, bidService, syncServ
         });
     });
 
+    await pgRealtimeBusService?.start?.(async (message) => {
+        await emitDistributedEvent({
+            roomName: message.roomName,
+            targetUserId: message.targetUserId,
+            eventName: message.eventName,
+            payload: message.payload
+        });
+    });
+
     const realtime = {
         io,
         supportsRedisAdapter: adapterState.enabled,
@@ -222,39 +243,89 @@ async function createRealtime(httpServer, { auctionService, bidService, syncServ
         async broadcastAuctionUpdate(auction) {
             await safeRealtimeAction(async () => {
                 const meta = await syncService.bumpVersion(auction.id);
-                io.to(`auction:${auction.id}`).emit('auction:price_changed', syncService.buildPriceChanged(
+                const pricePayload = syncService.buildPriceChanged(
                     auction.id,
                     meta.version,
                     auction.currentPrice,
-                    auction.highestBidderId
-                ));
-                io.to(`auction:${auction.id}`).emit('auction:countdown_sync', syncService.buildCountdownSync(
+                    auction.highestBidderId,
+                    {
+                        endTime: auction.endTime,
+                        remainingMs: Math.max(0, new Date(auction.endTime).getTime() - Date.now()),
+                        wasExtended: false,
+                        extensionSeconds: Number(auction.extensionSeconds || 0)
+                    }
+                );
+                await emitDistributedEvent({
+                    roomName: `auction:${auction.id}`,
+                    eventName: 'auction:price_changed',
+                    payload: pricePayload
+                });
+                await publishDistributedEvent({
+                    topic: 'auction',
+                    roomName: `auction:${auction.id}`,
+                    eventName: 'auction:price_changed',
+                    payload: pricePayload
+                });
+                const countdownPayload = syncService.buildCountdownSync(
                     auction.id,
                     meta.version,
                     auction.endTime
-                ));
+                );
+                await emitDistributedEvent({
+                    roomName: `auction:${auction.id}`,
+                    eventName: 'auction:countdown_sync',
+                    payload: countdownPayload
+                });
+                await publishDistributedEvent({
+                    topic: 'auction',
+                    roomName: `auction:${auction.id}`,
+                    eventName: 'auction:countdown_sync',
+                    payload: countdownPayload
+                });
             });
         },
         async broadcastStatusChanged(auction) {
             await safeRealtimeAction(async () => {
                 const meta = await syncService.bumpVersion(auction.id);
-                io.to(`auction:${auction.id}`).emit('auction:status_changed', syncService.buildStatusChanged(
+                const statusPayload = syncService.buildStatusChanged(
                     auction.id,
                     meta.version,
                     auction.status,
                     auction.resultMessage || ''
-                ));
-                io.to(`auction:${auction.id}`).emit('auction:countdown_sync', syncService.buildCountdownSync(
+                );
+                await emitDistributedEvent({
+                    roomName: `auction:${auction.id}`,
+                    eventName: 'auction:status_changed',
+                    payload: statusPayload
+                });
+                await publishDistributedEvent({
+                    topic: 'auction',
+                    roomName: `auction:${auction.id}`,
+                    eventName: 'auction:status_changed',
+                    payload: statusPayload
+                });
+                const countdownPayload = syncService.buildCountdownSync(
                     auction.id,
                     meta.version,
                     auction.endTime
-                ));
+                );
+                await emitDistributedEvent({
+                    roomName: `auction:${auction.id}`,
+                    eventName: 'auction:countdown_sync',
+                    payload: countdownPayload
+                });
+                await publishDistributedEvent({
+                    topic: 'auction',
+                    roomName: `auction:${auction.id}`,
+                    eventName: 'auction:countdown_sync',
+                    payload: countdownPayload
+                });
             });
         },
         async broadcastAuctionResult(auction) {
             await safeRealtimeAction(async () => {
                 const meta = await syncService.bumpVersion(auction.id);
-                io.to(`auction:${auction.id}`).emit('auction:result', syncService.buildResult(
+                const resultPayload = syncService.buildResult(
                     auction.id,
                     meta.version,
                     {
@@ -264,7 +335,18 @@ async function createRealtime(httpServer, { auctionService, bidService, syncServ
                         highestBidderId: auction.highestBidderId || null,
                         endTime: auction.endTime
                     }
-                ));
+                );
+                await emitDistributedEvent({
+                    roomName: `auction:${auction.id}`,
+                    eventName: 'auction:result',
+                    payload: resultPayload
+                });
+                await publishDistributedEvent({
+                    topic: 'auction',
+                    roomName: `auction:${auction.id}`,
+                    eventName: 'auction:result',
+                    payload: resultPayload
+                });
             });
         },
         async broadcastCommentAdded(auctionId, comment) {
@@ -306,21 +388,43 @@ async function createRealtime(httpServer, { auctionService, bidService, syncServ
         async broadcastWindowResults(auctionId, payload) {
             await safeRealtimeAction(async () => {
                 const meta = await syncService.getSyncMeta(auctionId);
-                io.to(`auction:${auctionId}`).emit('auction:window_results', syncService.buildWindowResults(
+                const windowPayload = syncService.buildWindowResults(
                     auctionId,
                     Number(meta.version || 0),
                     payload
-                ));
+                );
+                await emitDistributedEvent({
+                    roomName: `auction:${auctionId}`,
+                    eventName: 'auction:window_results',
+                    payload: windowPayload
+                });
+                await publishDistributedEvent({
+                    topic: 'auction',
+                    roomName: `auction:${auctionId}`,
+                    eventName: 'auction:window_results',
+                    payload: windowPayload
+                });
             });
         },
         async broadcastOverbid(userId, auctionId, payload) {
             await safeRealtimeAction(async () => {
                 const meta = await syncService.getSyncMeta(auctionId);
-                io.to(`user:${userId}`).emit('auction:overbid', syncService.buildOverbid(
+                const overbidPayload = syncService.buildOverbid(
                     auctionId,
                     Number(meta.version || 0),
                     payload
-                ));
+                );
+                await emitDistributedEvent({
+                    targetUserId: userId,
+                    eventName: 'auction:overbid',
+                    payload: overbidPayload
+                });
+                await publishDistributedEvent({
+                    topic: 'user',
+                    targetUserId: userId,
+                    eventName: 'auction:overbid',
+                    payload: overbidPayload
+                });
             });
         },
         async broadcastBidOutcome(result) {
@@ -328,70 +432,127 @@ async function createRealtime(httpServer, { auctionService, bidService, syncServ
                 const baseAuction = result.latestAuction || result.auction;
                 const auction = baseAuction.toJSON ? baseAuction.toJSON() : baseAuction;
                 const meta = await syncService.bumpVersion(auction.id);
-
-                io.to(`auction:${auction.id}`).emit('auction:price_changed', syncService.buildPriceChanged(
-                    auction.id,
-                    meta.version,
-                    result.state.currentPrice,
-                    result.state.highestBidderId
-                ));
-
-                io.to(`auction:${auction.id}`).emit('auction:ranking_changed', syncService.buildRankingChanged(
-                    auction.id,
-                    meta.version,
-                    result.state.ranking || []
-                ));
-
-                io.to(`auction:${auction.id}`).emit('auction:countdown_sync', syncService.buildCountdownSync(
-                    auction.id,
-                    meta.version,
-                    auction.endTime
-                ));
-
-                io.to(`auction:${auction.id}`).emit('auction:window_results', syncService.buildWindowResults(
-                    auction.id,
-                    meta.version,
+                const roomName = `auction:${auction.id}`;
+                const sharedEvents = [
                     {
-                        accepted: {
-                            userId: result.state.highestBidderId,
-                            bidPrice: result.state.currentPrice
-                        },
-                        outbidBids: result.outbidBids || [],
-                        invalidBids: result.invalidBids || []
-                    }
-                ));
-
-                io.to(`auction:${auction.id}`).emit('auction:bid_settled', syncService.buildBidSettled(
-                    auction.id,
-                    meta.version,
+                        eventName: 'auction:price_changed',
+                        payload: syncService.buildPriceChanged(
+                            auction.id,
+                            meta.version,
+                            result.state.currentPrice,
+                            result.state.highestBidderId,
+                            {
+                                endTime: auction.endTime,
+                                remainingMs: Math.max(0, new Date(auction.endTime).getTime() - Date.now()),
+                                wasExtended: Boolean(result.wasExtended),
+                                extensionSeconds: Number(auction.extensionSeconds || 0)
+                            }
+                        )
+                    },
                     {
-                        highestBidderId: result.state.highestBidderId,
-                        currentPrice: result.state.currentPrice
+                        eventName: 'auction:ranking_changed',
+                        payload: syncService.buildRankingChanged(
+                            auction.id,
+                            meta.version,
+                            result.state.ranking || []
+                        )
+                    },
+                    {
+                        eventName: 'auction:countdown_sync',
+                        payload: syncService.buildCountdownSync(
+                            auction.id,
+                            meta.version,
+                            auction.endTime
+                        )
+                    },
+                    {
+                        eventName: 'auction:window_results',
+                        payload: syncService.buildWindowResults(
+                            auction.id,
+                            meta.version,
+                            {
+                                accepted: {
+                                    userId: result.state.highestBidderId,
+                                    bidPrice: result.state.currentPrice
+                                },
+                                outbidBids: result.outbidBids || [],
+                                invalidBids: result.invalidBids || []
+                            }
+                        )
+                    },
+                    {
+                        eventName: 'auction:bid_settled',
+                        payload: syncService.buildBidSettled(
+                            auction.id,
+                            meta.version,
+                            {
+                                highestBidderId: result.state.highestBidderId,
+                                currentPrice: result.state.currentPrice
+                            }
+                        )
                     }
-                ));
+                ];
+
+                for (const event of sharedEvents) {
+                    // eslint-disable-next-line no-await-in-loop
+                    await emitDistributedEvent({
+                        roomName,
+                        eventName: event.eventName,
+                        payload: event.payload
+                    });
+                    // eslint-disable-next-line no-await-in-loop
+                    await publishDistributedEvent({
+                        topic: 'auction',
+                        roomName,
+                        eventName: event.eventName,
+                        payload: event.payload
+                    });
+                }
 
                 if (result.previousLeaderId && result.previousLeaderId !== result.state.highestBidderId) {
-                    io.to(`user:${result.previousLeaderId}`).emit('auction:overbid', syncService.buildOverbid(
+                    const overbidPayload = syncService.buildOverbid(
                         auction.id,
                         meta.version,
                         {
                             currentPrice: result.state.currentPrice,
                             highestBidderId: result.state.highestBidderId
                         }
-                    ));
+                    );
+                    await emitDistributedEvent({
+                        targetUserId: result.previousLeaderId,
+                        eventName: 'auction:overbid',
+                        payload: overbidPayload
+                    });
+                    await publishDistributedEvent({
+                        topic: 'user',
+                        targetUserId: result.previousLeaderId,
+                        eventName: 'auction:overbid',
+                        payload: overbidPayload
+                    });
                 }
 
                 if (result.wasExtended) {
-                    io.to(`auction:${auction.id}`).emit('auction:status_changed', syncService.buildStatusChanged(
+                    const statusPayload = syncService.buildStatusChanged(
                         auction.id,
                         meta.version,
                         auction.status,
                         auction.resultMessage || ''
-                    ));
+                    );
+                    await emitDistributedEvent({
+                        roomName,
+                        eventName: 'auction:status_changed',
+                        payload: statusPayload
+                    });
+                    await publishDistributedEvent({
+                        topic: 'auction',
+                        roomName,
+                        eventName: 'auction:status_changed',
+                        payload: statusPayload
+                    });
                 }
 
                 if (syncService.isTerminalStatus(auction.status)) {
-                    io.to(`auction:${auction.id}`).emit('auction:result', syncService.buildResult(
+                    const resultPayload = syncService.buildResult(
                         auction.id,
                         meta.version,
                         {
@@ -401,7 +562,18 @@ async function createRealtime(httpServer, { auctionService, bidService, syncServ
                             highestBidderId: auction.highestBidderId || null,
                             endTime: auction.endTime
                         }
-                    ));
+                    );
+                    await emitDistributedEvent({
+                        roomName,
+                        eventName: 'auction:result',
+                        payload: resultPayload
+                    });
+                    await publishDistributedEvent({
+                        topic: 'auction',
+                        roomName,
+                        eventName: 'auction:result',
+                        payload: resultPayload
+                    });
                 }
             });
         }

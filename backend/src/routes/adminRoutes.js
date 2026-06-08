@@ -115,6 +115,44 @@ function createAdminRoutes(services = {}) {
         }
     });
 
+    router.get('/ops/metrics-alerts/status', requireAuth, requirePlatformAdmin, async (_req, res, next) => {
+        try {
+            res.json({
+                ok: true,
+                status: services.metricsAlertMonitorService?.getStatusSnapshot?.() || {
+                    enabled: false,
+                    running: false
+                }
+            });
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    router.post('/ops/metrics-alerts/run', requireAuth, requirePlatformAdmin, async (_req, res, next) => {
+        try {
+            const result = await services.metricsAlertMonitorService?.runCheck?.({ manual: true }) || {
+                ok: false,
+                reason: 'metrics_alert_monitor_unavailable'
+            };
+            res.json(result);
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    router.post('/ops/metrics-alerts/test-email', requireAuth, requirePlatformAdmin, async (_req, res, next) => {
+        try {
+            const result = await services.metricsAlertMonitorService?.sendTestAlert?.() || {
+                ok: false,
+                reason: 'metrics_alert_monitor_unavailable'
+            };
+            res.json(result);
+        } catch (error) {
+            next(error);
+        }
+    });
+
     return router;
 }
 
