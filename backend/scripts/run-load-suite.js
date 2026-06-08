@@ -77,12 +77,105 @@ async function ensureHealth(port) {
     return response.json;
 }
 
-async function login(port, username, role) {
+async function register(port, username, password, displayName) {
+    const response = await requestJson({
+        method: 'POST',
+        path: '/api/auth/register',
+        port,
+        body: { username, password, displayName }
+    });
+
+    if (response.status !== 201 || !response.json?.token) {
+        throw new Error(`register failed for ${username}: ${response.status} ${response.text}`);
+    }
+
+    return response.json;
+}
+
+async function submitSellerApplication(port, token) {
+    const response = await requestJson({
+        method: 'POST',
+        path: '/api/auth/seller-application',
+        port,
+        token,
+        body: {
+            merchantType: 'enterprise',
+            companyName: 'Load Test Merchant',
+            primaryCategory: 'jade',
+            secondaryCategory: 'collectibles',
+            contactName: 'Load Test Admin',
+            contactPhone: '13800000001',
+            licenseNumber: `LOAD-${Date.now()}`
+        }
+    });
+
+    if (response.status !== 200) {
+        throw new Error(`seller application failed for load user: ${response.status} ${response.text}`);
+    }
+
+    return response.json;
+}
+
+async function issuePaymentToken(port, token, businessType, businessKey, amount) {
+    const response = await requestJson({
+        method: 'POST',
+        path: '/api/auth/payment-token',
+        port,
+        token,
+        body: {
+            businessType,
+            businessKey,
+            amount
+        }
+    });
+
+    if (response.status !== 201 || !response.json?.token) {
+        throw new Error(`issue payment token failed for load user: ${response.status} ${response.text}`);
+    }
+
+    return response.json.token;
+}
+
+async function paySellerDeposit(port, token, amount = 50000) {
+    const paymentToken = await issuePaymentToken(port, token, 'seller_deposit', `seller_deposit_pay:self:${amount}`, amount);
+    const response = await requestJson({
+        method: 'POST',
+        path: '/api/auth/seller-deposit',
+        port,
+        token,
+        body: { amount, paymentToken }
+    });
+
+    if (response.status !== 200 || !response.json?.id) {
+        throw new Error(`seller deposit failed for load user: ${response.status} ${response.text}`);
+    }
+
+    return response.json;
+}
+
+async function topUpBidDeposit(port, token, amount = 3000) {
+    const paymentToken = await issuePaymentToken(port, token, 'bid_deposit', `bid_deposit_topup:self:${amount}`, amount);
+    const response = await requestJson({
+        method: 'POST',
+        path: '/api/auth/bid-deposit',
+        port,
+        token,
+        body: { amount, paymentToken }
+    });
+
+    if (response.status !== 200) {
+        throw new Error(`bid deposit top-up failed for load user: ${response.status} ${response.text}`);
+    }
+
+    return response.json;
+}
+
+async function login(port, username, password) {
     const response = await requestJson({
         method: 'POST',
         path: '/api/auth/login',
         port,
-        body: { username, role }
+        body: { username, password }
     });
 
     if (response.status !== 200 || !response.json?.token) {
@@ -244,8 +337,8 @@ function extractJsonObjects(text) {
 async function main() {
     const options = {
         port: parseNumber(process.env.LOAD_TEST_PORT, 3001),
-        adminUsername: process.env.LOAD_TEST_ADMIN_USERNAME || 'load-admin',
-        adminRole: 'admin',
+        adminUsername: process.env.LOAD_TEST_ADMIN_USERNAME || `load-admin-${Date.now()}`,
+        adminPassword: process.env.LOAD_TEST_ADMIN_PASSWORD || 'Passw0rd!',
         useExistingAuctionId: process.env.LOAD_TEST_AUCTION_ID || '',
         multiAuctionCount: parseNumber(process.env.LOAD_TEST_MULTI_AUCTION_COUNT, 1),
         createAuction: process.env.LOAD_TEST_CREATE_AUCTION !== 'false',
@@ -254,6 +347,7 @@ async function main() {
         durationSeconds: parseNumber(process.env.LOAD_TEST_DURATION_SECONDS, 180),
         concurrency: parseNumber(process.env.LOAD_TEST_CONCURRENCY, 50),
         totalRequests: parseNumber(process.env.LOAD_TEST_REQUESTS, 200),
+        sellerDepositAmount: parseNumber(process.env.LOAD_TEST_SELLER_DEPOSIT_AMOUNT, 50000),
         startingPrice: parseNumber(process.env.LOAD_TEST_START_PRICE, 50),
         incrementAmount: parseNumber(process.env.LOAD_TEST_INCREMENT, 10),
         extensionSeconds: parseNumber(process.env.LOAD_TEST_EXTENSION_SECONDS, 15),
@@ -262,7 +356,11 @@ async function main() {
     };
 
     const health = await ensureHealth(options.port);
-    const loginResult = await login(options.port, options.adminUsername, options.adminRole);
+    const baseAdmin = await register(options.port, options.adminUsername, options.adminPassword, options.adminUsername);
+    await submitSellerApplication(options.port, baseAdmin.token);
+    await paySellerDeposit(options.port, baseAdmin.token, options.sellerDepositAmount);
+    const loginResult = await login(options.port, options.adminUsername, options.adminPassword);
+    await topUpBidDeposit(options.port, loginResult.token);
 
     let auctionId = options.useExistingAuctionId;
     let createdAuction = null;

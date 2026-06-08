@@ -135,3 +135,17 @@ test('rebuild concurrency limit rejects extra rebuilds and preserves single rebu
     assert.equal(metrics.cacheRebuildRejected, 1);
     assert.equal(metrics.dbFallbackRejected, 1);
 });
+
+test('clearLocalCache removes local entries and records clear reason', async () => {
+    const cacheService = new CacheService();
+    cacheService.setLocalEntry('auction:detail:1', { ok: true }, 5000);
+    cacheService.setLocalEntry('live-room:list', [{ id: 1 }], 5000);
+
+    cacheService.clearLocalCache('db_failover_recovery');
+
+    assert.equal(cacheService.getLocalEntry('auction:detail:1'), null);
+    assert.equal(cacheService.getLocalEntry('live-room:list'), null);
+    const metrics = cacheService.getMetricsSnapshot();
+    assert.equal(metrics.localCacheClears, 1);
+    assert.equal(metrics.lastLocalCacheClearReason, 'db_failover_recovery');
+});

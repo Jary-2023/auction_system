@@ -27,6 +27,8 @@ class CacheService {
             localCacheHits: 0,
             localCacheMisses: 0,
             redisReads: 0,
+            redisPrimaryReads: 0,
+            redisReplicaReads: 0,
             redisWrites: 0,
             idempotencyHits: 0,
             cacheRebuildHits: 0,
@@ -41,6 +43,11 @@ class CacheService {
             bidProcessingMsMax: 0,
             bidInFlight: 0,
             lastBidFinishedAt: null,
+            httpRequestsTotal: 0,
+            http4xxTotal: 0,
+            http5xxTotal: 0,
+            httpRequestDurationMsTotal: 0,
+            httpRequestDurationMsMax: 0,
             failureByCode: {}
         };
         this.redisEnabled = false;
@@ -191,7 +198,13 @@ class CacheService {
 
     getReadClient(options = {}) {
         if (options.preferPrimary && this.writeClient) {
+            this.metrics.redisPrimaryReads += 1;
             return this.writeClient;
+        }
+        if ((this.readClient || this.writeClient) === this.writeClient) {
+            this.metrics.redisPrimaryReads += 1;
+        } else {
+            this.metrics.redisReplicaReads += 1;
         }
         return this.readClient || this.writeClient;
     }
@@ -241,6 +254,14 @@ class CacheService {
         }
         this.redisEnabled = false;
         this.isClosed = true;
+    }
+
+    clearLocalCache(reason = 'manual') {
+        this.memory.clear();
+        this.inflightLoads.clear();
+        this.metrics.localCacheClears = Number(this.metrics.localCacheClears || 0) + 1;
+        this.metrics.lastLocalCacheClearReason = reason;
+        this.metrics.lastLocalCacheClearAt = new Date().toISOString();
     }
 
     getLocalEntry(key) {
@@ -701,11 +722,15 @@ class CacheService {
         const averageBidMs = this.metrics.bidSuccess
             ? Number((this.metrics.bidProcessingMsTotal / this.metrics.bidSuccess).toFixed(2))
             : 0;
+        const averageHttpRequestMs = this.metrics.httpRequestsTotal
+            ? Number((this.metrics.httpRequestDurationMsTotal / this.metrics.httpRequestsTotal).toFixed(2))
+            : 0;
 
         return {
             ...this.metrics,
             failureByCode: { ...this.metrics.failureByCode },
             averageBidMs,
+            averageHttpRequestMs,
             cacheMode: this.redisEnabled ? 'redis-layered' : 'memory',
             redisEnabled: this.redisEnabled,
             redisTopology: this.redisEnabled

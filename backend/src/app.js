@@ -58,8 +58,34 @@ function createApp(services) {
     const app = express();
     app.use((req, res, next) => {
         const requestId = req.headers['x-request-id'] || crypto.randomUUID();
+        const traceId = req.headers['x-trace-id'] || requestId;
         req.requestId = requestId;
+        req.traceId = traceId;
+        req.requestStartedAt = Date.now();
         res.setHeader('X-Request-Id', requestId);
+        res.setHeader('X-Trace-Id', traceId);
+        next();
+    });
+    app.use((req, res, next) => {
+        const cacheMetrics = services.cacheService?.metrics;
+        if (cacheMetrics) {
+            cacheMetrics.httpRequestsTotal = Number(cacheMetrics.httpRequestsTotal || 0) + 1;
+        }
+
+        res.on('finish', () => {
+            if (!cacheMetrics) {
+                return;
+            }
+            const spent = Date.now() - Number(req.requestStartedAt || Date.now());
+            cacheMetrics.httpRequestDurationMsTotal = Number(cacheMetrics.httpRequestDurationMsTotal || 0) + spent;
+            cacheMetrics.httpRequestDurationMsMax = Math.max(Number(cacheMetrics.httpRequestDurationMsMax || 0), spent);
+            if (res.statusCode >= 500) {
+                cacheMetrics.http5xxTotal = Number(cacheMetrics.http5xxTotal || 0) + 1;
+            } else if (res.statusCode >= 400) {
+                cacheMetrics.http4xxTotal = Number(cacheMetrics.http4xxTotal || 0) + 1;
+            }
+        });
+
         next();
     });
     app.use((req, res, next) => {
@@ -83,6 +109,7 @@ function createApp(services) {
     app.get('/api/health', (_req, res) => {
         const metrics = services.cacheService.getMetricsSnapshot();
         const syncMetrics = services.syncService?.getEventCounters?.() || {};
+        const lastFailoverRecovery = services.cacheService?.getLocalEntry?.('cache:failover:recovery:last') || null;
         const rooms = services.realtime?.io?.sockets?.adapter?.rooms;
         const auctionRoomEntries = rooms
             ? Array.from(rooms.entries()).filter(([roomName]) => roomName.startsWith('auction:'))
@@ -118,7 +145,8 @@ function createApp(services) {
                 readWriteSeparationMode: Boolean(env.redisReadUrl && env.redisWriteUrl && env.redisReadUrl !== env.redisWriteUrl)
                     ? 'physical-separated'
                     : 'single-instance',
-                bidWindowMs: 200
+                bidWindowMs: 200,
+                failoverRecovery: lastFailoverRecovery
             },
             metrics: {
                 ...metrics,
@@ -214,7 +242,8 @@ function createApp(services) {
                 code: error.code || 'INTERNAL_ERROR',
                 message: error.message || 'Internal server error',
                 details: error.details || null,
-                requestId: _req.requestId || null
+                requestId: _req.requestId || null,
+                traceId: _req.traceId || null
             }
         });
     });

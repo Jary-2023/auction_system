@@ -27,6 +27,10 @@ Based on `docs/high-concurrency-architecture-proposal.md`, the practical landing
 - alert throttling and alert delivery integration
 - database HA runtime visibility
 - unified observability export
+- failover-window write guard
+- HTTP snapshot recovery endpoint
+- failover recovery cache invalidation
+- Redis read/write observability refinement
 
 ## 3. What Was Implemented
 
@@ -104,6 +108,67 @@ This solves:
 - metrics only existing as in-memory counters with no standard export
 - inability to connect current system to external monitoring later
 
+### 3.6 Failover degraded-mode contract
+
+Implemented on write routes:
+
+- bid write guarded during failover window
+- payment-token issue guarded during failover window
+- bid-deposit and seller-deposit writes guarded during failover window
+- order payment write guarded during failover window
+
+Error contract:
+
+- HTTP status: `503`
+- error code: `DB_FAILOVER_IN_PROGRESS`
+
+This solves:
+
+- false-success risk during database switch window
+- ambiguous retry behavior on correctness-sensitive write paths
+
+### 3.7 HTTP snapshot recovery endpoint
+
+Implemented on auction route:
+
+- `GET /api/auctions/:auctionId/snapshot`
+
+This complements socket resync and provides:
+
+- snapshot fallback path for client recovery
+- HTTP-level recovery entry for reconnect / version-gap handling
+- easier external probe and test access than socket-only recovery
+
+### 3.8 Cache stale-data handling after failover
+
+Implemented on cache consistency layer:
+
+- local L1 cache clear during failover recovery
+- hotspot auction/live-room key invalidation during recovery
+- recovery marker persisted as `cache:failover:recovery:last`
+
+This solves:
+
+- stale L1 cache surviving writer switch or degraded-window recovery
+- hotspot detail pages continuing to serve old auction snapshot after failover
+- missing audit visibility for last cache recovery action
+
+### 3.9 Redis read/write monitoring refinement
+
+Implemented on cache layer:
+
+- `redisPrimaryReads`
+- `redisReplicaReads`
+- `redisWrites`
+- `localCacheClears`
+- `lastLocalCacheClearReason`
+- `lastLocalCacheClearAt`
+
+This solves:
+
+- inability to distinguish strong-consistency primary reads from replica-tolerant reads
+- lack of proof that failover recovery actually cleared local stale cache
+
 ## 4. Problems Solved
 
 Under high-concurrency live auction conditions, the current implementation now better handles:
@@ -122,6 +187,10 @@ Current direct validation evidence from this round:
 - `backend/tests/app-observability.test.js` passed
 - `backend/tests/realtime-sync-resilience.test.js` passed
 - `backend/tests/cache-service-stampede.test.js` passed
+- `backend/tests/cache-invalidation-security.test.js` passed
+- failover write-guard automated test passed
+- snapshot endpoint automated test passed
+- failover recovery cache invalidation automated test passed
 
 Validated behavior includes:
 
@@ -129,6 +198,32 @@ Validated behavior includes:
 - metrics endpoint exports Prometheus-style counters
 - version-gap and silent-recover counters work
 - cache stale hit / null cache / rebuild limit logic works
+- failover window rejects correctness-sensitive writes with unified error contract
+- snapshot endpoint returns recovery payload
+- failover recovery clears local cache and invalidates hotspot keys
+
+Additional runtime validation:
+
+- local `/api/health` probe returned `200`
+- single local `/api/health` latency sample: `7ms`
+- load suite completed on local backend and produced a report at:
+  - `backend/load-reports/load-report-20260608-133439.json`
+
+Load result snapshot:
+
+- total requests: `200`
+- concurrency: `50`
+- average latency: `26.82ms`
+- p95 latency: `66ms`
+- max latency: `70ms`
+- accepted pending bids: `12`
+- blocked / rate-limited requests: `188`
+
+Interpretation:
+
+- current system is protected by front-door throttling before the bid core is overloaded
+- high reject count in this run is mainly due to intentional rate-limiter protection, not bid-chain crash
+- this is consistent with the architecture goal of pre-peak shedding
 
 ## 6. Performance Metrics Logic
 
@@ -149,15 +244,31 @@ These metrics are available through:
 - `/api/health`
 - `/api/metrics`
 
+Currently exposed and verified in code:
+
+- HTTP request total / 4xx / 5xx
+- HTTP request average latency / max latency
+- bid counters
+- realtime sync counters
+- cache rebuild / fallback counters
+- Redis primary-read / replica-read counters
+- DB failover state fields
+
 ## 7. Remaining Gaps
 
 Compared with the original architecture proposal, the main remaining items are:
 
 - real database writer/reader routing instead of status exposure only
-- real failover drill and degraded bid/payment response code contract
+- real database replica and controlled replication-lag environment
 - Redis shard routing and worker partition implementation
 - MQ-based post-payment retry / DLQ production landing
 - external Prometheus, Grafana, and alert rule platform integration
+
+Important boundary:
+
+- the current local environment only has single PostgreSQL and single Redis
+- therefore real primary/replica lag testing and real DB automatic failover drill are not yet executable here
+- current implementation covers app-side contract, observability, and safe degraded behavior first
 
 ## 8. Conclusion
 
