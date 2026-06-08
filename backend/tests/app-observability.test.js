@@ -6,9 +6,18 @@ const { signToken } = require('../src/utils/token');
 const { User } = require('../src/models');
 
 function createServices() {
+    const recoveryState = {
+        value: null
+    };
     return {
         cacheService: {
             metrics: {},
+            async getJson(key) {
+                if (key === 'cache:failover:recovery:last') {
+                    return recoveryState.value;
+                }
+                return null;
+            },
             getMetricsSnapshot() {
                 return {
                     bidSuccess: 2,
@@ -19,6 +28,16 @@ function createServices() {
                     redisEnabled: true,
                     averageBidMs: 18.5,
                     failureByCode: { BID_REJECTED: 1 }
+                };
+            }
+        },
+        cacheConsistencyService: {
+            async handleDatabaseFailoverRecovery({ auctionIds = [], liveRoomIds = [], reason = 'db_failover_recovery' } = {}) {
+                recoveryState.value = {
+                    reason,
+                    auctionIds,
+                    liveRoomIds,
+                    recoveredAt: '2026-06-08T13:40:00.000Z'
                 };
             }
         },
@@ -210,6 +229,73 @@ test('snapshot endpoint returns recovery snapshot payload', async () => {
         assert.equal(payload.type, 'snapshot');
         assert.equal(payload.auctionId, '11');
         assert.equal(payload.version, 7);
+    } finally {
+        User.findByPk = originalFindByPk;
+    }
+});
+
+test('platform admin can trigger cache failover recovery from ops endpoint', async () => {
+    const originalFindByPk = User.findByPk;
+    User.findByPk = async () => ({
+        id: 1,
+        username: 'platform-admin',
+        role: 'platform_admin',
+        displayName: 'Platform Admin',
+        accountStatus: 'ACTIVE'
+    });
+
+    try {
+        const token = signToken({ id: 1, username: 'platform-admin', role: 'platform_admin' }, env.jwtSecret);
+        const app = createApp(createServices());
+        const response = await request(app, '/api/admin/ops/cache-failover-recovery', {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                auctionIds: [11],
+                liveRoomIds: ['room-11'],
+                reason: 'manual_test'
+            })
+        });
+
+        assert.equal(response.status, 200);
+        const payload = JSON.parse(response.body);
+        assert.equal(payload.ok, true);
+        assert.equal(payload.recovery.reason, 'manual_test');
+        assert.deepEqual(payload.recovery.auctionIds, [11]);
+    } finally {
+        User.findByPk = originalFindByPk;
+    }
+});
+
+test('non-admin user is forbidden from ops cache recovery endpoint', async () => {
+    const originalFindByPk = User.findByPk;
+    User.findByPk = async () => ({
+        id: 7,
+        username: 'tester',
+        role: 'user',
+        displayName: 'Tester',
+        accountStatus: 'ACTIVE',
+        bidDepositBalance: 5000,
+        sellerDepositPaid: false,
+        sellerDepositAmount: 0,
+        sellerApplicationStatus: 'NONE'
+    });
+
+    try {
+        const token = signToken({ id: 7, username: 'tester', role: 'user' }, env.jwtSecret);
+        const app = createApp(createServices());
+        const response = await request(app, '/api/admin/ops/cache-failover-recovery', {
+            headers: {
+                Authorization: `Bearer ${token}`
+            }
+        });
+
+        assert.equal(response.status, 403);
+        const payload = JSON.parse(response.body);
+        assert.equal(payload.error.code, 'PLATFORM_ADMIN_REQUIRED');
     } finally {
         User.findByPk = originalFindByPk;
     }

@@ -31,6 +31,7 @@ Based on `docs/high-concurrency-architecture-proposal.md`, the practical landing
 - HTTP snapshot recovery endpoint
 - failover recovery cache invalidation
 - Redis read/write observability refinement
+- admin-triggered failover recovery endpoint
 
 ## 3. What Was Implemented
 
@@ -169,6 +170,25 @@ This solves:
 - inability to distinguish strong-consistency primary reads from replica-tolerant reads
 - lack of proof that failover recovery actually cleared local stale cache
 
+### 3.10 Admin-triggered recovery operation
+
+Implemented on admin ops route:
+
+- `GET /api/admin/ops/cache-failover-recovery`
+- `POST /api/admin/ops/cache-failover-recovery`
+
+The endpoint is restricted to platform admins and provides:
+
+- visibility of the latest failover recovery marker
+- manual trigger for cache stale-data cleanup after DB switch or degraded recovery
+- a testable operations entry instead of recovery only existing as internal service code
+
+This solves:
+
+- lack of operator trigger path for cache recovery drills
+- inability to verify recovery marker through HTTP
+- ambiguity during rehearsal or incident response
+
 ## 4. Problems Solved
 
 Under high-concurrency live auction conditions, the current implementation now better handles:
@@ -191,6 +211,7 @@ Current direct validation evidence from this round:
 - failover write-guard automated test passed
 - snapshot endpoint automated test passed
 - failover recovery cache invalidation automated test passed
+- admin ops recovery endpoint automated test passed
 
 Validated behavior includes:
 
@@ -201,6 +222,7 @@ Validated behavior includes:
 - failover window rejects correctness-sensitive writes with unified error contract
 - snapshot endpoint returns recovery payload
 - failover recovery clears local cache and invalidates hotspot keys
+- platform admin can trigger and inspect failover recovery through HTTP ops endpoint
 
 Additional runtime validation:
 
@@ -263,6 +285,7 @@ Compared with the original architecture proposal, the main remaining items are:
 - Redis shard routing and worker partition implementation
 - MQ-based post-payment retry / DLQ production landing
 - external Prometheus, Grafana, and alert rule platform integration
+- real message delivery validation for alert mail in production-like environment
 
 Important boundary:
 
