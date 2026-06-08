@@ -1,9 +1,12 @@
-const { BidRecord, Auction, User } = require('../models');
+const { BidRecord, BidRequestToken, Auction, User, sequelize } = require('../models');
 const { AUCTION_STATUS } = require('../constants');
 const { HttpError } = require('../utils/httpError');
 const { createOrderFromAuction } = require('./orderService');
+const { normalizeAuctionId } = require('./auctionService');
+const { assertBidDepositCapacity, switchLeadingBidDepositHold } = require('./bidDepositHoldService');
 
 const WINDOW_MS = 200;
+const BROADCAST_BUFFER_MS = 25;
 const WINDOW_TTL_SECONDS = 60;
 
 function buildRanking(ranking, bidder, bidPrice, bidAt) {
@@ -39,7 +42,7 @@ function getWindowMinimumBid(auction, state) {
     return currentPrice + Number(auction.incrementAmount);
 }
 
-function buildPendingResponse({ auction, bidPrice, windowId, serverTime }) {
+function buildPendingResponse({ auction, bidPrice, windowId, serverTime, depositWarning = null }) {
     return {
         type: 'pending',
         status: 'PENDING',
@@ -50,8 +53,24 @@ function buildPendingResponse({ auction, bidPrice, windowId, serverTime }) {
         recommendedBid: Math.min(
             Number(auction.ceilingPrice),
             bidPrice + Number(auction.incrementAmount || 0)
-        )
+        ),
+        depositWarning
     };
+}
+
+function buildBidBusinessKey({ auctionId, userId, idempotencyKey }) {
+    return `bid:${auctionId}:${userId}:${idempotencyKey}`;
+}
+
+function safeParseJson(value, fallback = null) {
+    if (!value) {
+        return fallback;
+    }
+    try {
+        return JSON.parse(value);
+    } catch (_error) {
+        return fallback;
+    }
 }
 
 function classifyWindowBids(bids, minimumBid, ceilingPrice) {
@@ -94,17 +113,20 @@ function classifyWindowBids(bids, minimumBid, ceilingPrice) {
 }
 
 class BidService {
-    constructor(realtimeStore, auctionService, cacheService, syncService) {
+    constructor(realtimeStore, auctionService, cacheService, syncService, cacheConsistencyService = null) {
         this.realtimeStore = realtimeStore;
         this.auctionService = auctionService;
         this.cacheService = cacheService;
         this.syncService = syncService;
+        this.cacheConsistencyService = cacheConsistencyService;
         this.windowTimers = new Map();
         this.broadcastTimers = new Map();
+        this.isShuttingDown = false;
     }
 
     async placeBid({ auctionId, bidPrice, idempotencyKey, user }) {
         const startedAt = Date.now();
+        const normalizedAuctionId = normalizeAuctionId(auctionId);
         this.cacheService.metrics.bidRequests += 1;
         this.cacheService.metrics.bidInFlight += 1;
 
@@ -112,21 +134,91 @@ class BidService {
             this.cacheService.metrics.bidRejected += 1;
             this.cacheService.incrementFailureCode('IDEMPOTENCY_REQUIRED');
             this.cacheService.metrics.bidInFlight = Math.max(0, this.cacheService.metrics.bidInFlight - 1);
-            throw new HttpError(400, 'idempotencyKey is required', 'IDEMPOTENCY_REQUIRED');
+            throw new HttpError(400, '缺少出价请求标识，请重试', 'IDEMPOTENCY_REQUIRED');
         }
 
         try {
-            const auction = await Auction.findByPk(auctionId);
+            const businessKey = buildBidBusinessKey({
+                auctionId: normalizedAuctionId,
+                userId: user.id,
+                idempotencyKey
+            });
+
+            const existingToken = await BidRequestToken.findOne({
+                where: { businessKey }
+            });
+
+            if (existingToken) {
+                if (existingToken.status === 'PROCESSING') {
+                    this.cacheService.metrics.bidRepeated += 1;
+                    throw new HttpError(409, '当前出价正在处理中，请勿重复提交', 'BID_REQUEST_PROCESSING');
+                }
+                if (existingToken.status === 'SUCCESS') {
+                    this.cacheService.metrics.bidRepeated += 1;
+                    return safeParseJson(existingToken.responsePayload, {
+                        type: 'accepted',
+                        repeated: true
+                    });
+                }
+                throw new HttpError(409, existingToken.errorMessage || '上一笔出价已失败，请重新出价', 'BID_REQUEST_FAILED');
+            }
+
+            const bidToken = await BidRequestToken.create({
+                businessKey,
+                auctionId: normalizedAuctionId,
+                userId: user.id,
+                idempotencyKey,
+                status: 'PROCESSING',
+                requestPayload: JSON.stringify({
+                    auctionId: normalizedAuctionId,
+                    userId: user.id,
+                    bidPrice,
+                    idempotencyKey
+                })
+            });
+
+            const auction = await Auction.findByPk(normalizedAuctionId);
             if (!auction) {
-                throw new HttpError(404, 'auction not found', 'AUCTION_NOT_FOUND');
+                await bidToken.update({
+                    status: 'FAILED',
+                    errorMessage: '拍卖不存在',
+                    processedAt: new Date()
+                });
+                throw new HttpError(404, '拍卖不存在', 'AUCTION_NOT_FOUND');
             }
 
             const bidder = await User.findByPk(user.id);
             if (!bidder) {
-                throw new HttpError(401, 'user not found', 'USER_NOT_FOUND');
+                await bidToken.update({
+                    status: 'FAILED',
+                    errorMessage: '用户不存在',
+                    processedAt: new Date()
+                });
+                throw new HttpError(401, '用户不存在', 'USER_NOT_FOUND');
             }
 
-            if (await this.realtimeStore.isIdempotent(auctionId, idempotencyKey)) {
+            const depositCapacity = await assertBidDepositCapacity({
+                auctionId: auction.id,
+                userId: bidder.id,
+                targetBidPrice: bidPrice
+            });
+
+            if (false) {
+                const error = new HttpError(403, '参拍前需要先充值并冻结保证金', 'BID_DEPOSIT_REQUIRED');
+                error.details = {
+                    requiredDeposit: Math.max(holdAmount, DEFAULT_BID_DEPOSIT_TARGET),
+                    currentDepositBalance: Number(bidder.bidDepositBalance || 0),
+                    currentFrozenAmount: Number(bidder.bidDepositFrozenAmount || 0)
+                };
+                await bidToken.update({
+                    status: 'FAILED',
+                    errorMessage: error.message,
+                    processedAt: new Date()
+                });
+                throw error;
+            }
+
+            if (await this.realtimeStore.isIdempotent(normalizedAuctionId, idempotencyKey)) {
                 const state = await this.realtimeStore.getAuctionState(auction);
                 this.cacheService.metrics.bidRepeated += 1;
                 return {
@@ -143,31 +235,62 @@ class BidService {
             }
 
             if (![AUCTION_STATUS.ACTIVE, AUCTION_STATUS.EXTENDED].includes(auction.status)) {
-                throw new HttpError(400, 'auction is not open for bidding', 'AUCTION_NOT_ACTIVE');
+                await bidToken.update({
+                    status: 'FAILED',
+                    errorMessage: '当前拍品未处于竞拍中',
+                    processedAt: new Date()
+                });
+                throw new HttpError(400, '当前拍品未处于竞拍中', 'AUCTION_NOT_ACTIVE');
             }
 
             const serverTime = Date.now();
             const endTime = new Date(auction.endTime).getTime();
             if (serverTime >= endTime) {
-                throw new HttpError(400, 'auction already ended', 'AUCTION_ENDED');
+                await bidToken.update({
+                    status: 'FAILED',
+                    errorMessage: '当前拍品已结束',
+                    processedAt: new Date()
+                });
+                throw new HttpError(400, '当前拍品已结束', 'AUCTION_ENDED');
+            }
+
+            if (Number(auction.ceilingPrice) <= 0) {
+                const error = new HttpError(400, '当前拍品未正确设置买断价，暂时无法出价', 'AUCTION_CEILING_NOT_CONFIGURED');
+                error.details = {
+                    currentPrice: auction.currentPrice,
+                    nextMinimumBid: getWindowMinimumBid(auction, await this.realtimeStore.getAuctionState(auction)),
+                    ceilingPrice: auction.ceilingPrice,
+                    serverTime
+                };
+                await bidToken.update({
+                    status: 'FAILED',
+                    errorMessage: error.message,
+                    processedAt: new Date()
+                });
+                throw error;
             }
 
             if (bidPrice > Number(auction.ceilingPrice)) {
                 const state = await this.realtimeStore.getAuctionState(auction);
                 const minimumBid = getWindowMinimumBid(auction, state);
-                const error = new HttpError(400, `bid cannot exceed ceiling price ${auction.ceilingPrice}`, 'BID_OVER_CEILING');
+                const error = new HttpError(400, `出价不能高于买断价 ¥ ${Number(auction.ceilingPrice).toFixed(2)}`, 'BID_OVER_CEILING');
                 error.details = {
                     currentPrice: state.currentPrice ?? auction.currentPrice,
                     nextMinimumBid: minimumBid,
                     ceilingPrice: auction.ceilingPrice,
                     serverTime
                 };
+                await bidToken.update({
+                    status: 'FAILED',
+                    errorMessage: error.message,
+                    processedAt: new Date()
+                });
                 throw error;
             }
 
             const windowId = getWindowId(serverTime);
-            await this.realtimeStore.enqueueWindowBid(auctionId, windowId, {
-                auctionId: Number(auctionId),
+            await this.realtimeStore.enqueueWindowBid(normalizedAuctionId, windowId, {
+                auctionId: normalizedAuctionId,
                 userId: bidder.id,
                 username: bidder.username,
                 displayName: bidder.displayName,
@@ -177,20 +300,28 @@ class BidService {
                 receivedAt: new Date(serverTime).toISOString()
             }, WINDOW_TTL_SECONDS);
 
-            await this.realtimeStore.markIdempotent(auctionId, idempotencyKey);
-            this.scheduleWindowSettlement(auctionId, windowId);
+            await this.realtimeStore.markIdempotent(normalizedAuctionId, idempotencyKey);
+            this.scheduleWindowSettlement(normalizedAuctionId, windowId);
 
             const spent = Date.now() - startedAt;
             this.cacheService.metrics.bidProcessingMsTotal += spent;
             this.cacheService.metrics.bidProcessingMsMax = Math.max(this.cacheService.metrics.bidProcessingMsMax, spent);
             this.cacheService.metrics.lastBidFinishedAt = new Date().toISOString();
 
-            return buildPendingResponse({
+            const pendingResponse = buildPendingResponse({
                 auction,
                 bidPrice,
                 windowId,
-                serverTime
+                serverTime,
+                depositWarning: depositCapacity.warning
             });
+
+            await bidToken.update({
+                responsePayload: JSON.stringify(pendingResponse),
+                errorMessage: null
+            });
+
+            return pendingResponse;
         } catch (error) {
             this.cacheService.metrics.bidRejected += 1;
             this.cacheService.incrementFailureCode(error.code || error.message || 'UNKNOWN_ERROR');
@@ -201,6 +332,10 @@ class BidService {
     }
 
     scheduleWindowSettlement(auctionId, windowId) {
+        if (this.isShuttingDown) {
+            return;
+        }
+
         const key = `${auctionId}:${windowId}`;
         if (this.windowTimers.has(key)) {
             return;
@@ -219,7 +354,15 @@ class BidService {
     }
 
     async processWindow(auctionId, windowId) {
+        if (this.isShuttingDown) {
+            return;
+        }
+
         await this.realtimeStore.withAuctionLock(auctionId, async () => {
+            if (this.isShuttingDown) {
+                return;
+            }
+
             const auction = await Auction.findByPk(auctionId);
             if (!auction) {
                 await this.realtimeStore.clearWindowBids(auctionId, windowId);
@@ -258,45 +401,72 @@ class BidService {
                 });
                 return;
             }
-            const bidder = await User.findByPk(winner.userId);
-            if (!bidder) {
+            let latestAuction;
+            let bidder;
+            let previousLeaderId;
+            let ranking;
+            let wasExtended = false;
+
+            await sequelize.transaction(async (transaction) => {
+                latestAuction = await Auction.findByPk(auctionId, {
+                    transaction,
+                    lock: transaction.LOCK.UPDATE
+                });
+
+                if (!latestAuction || ![AUCTION_STATUS.ACTIVE, AUCTION_STATUS.EXTENDED].includes(latestAuction.status)) {
+                    return;
+                }
+
+                bidder = await User.findByPk(winner.userId, { transaction });
+                if (!bidder) {
+                    return;
+                }
+
+                previousLeaderId = state.highestBidderId;
+                ranking = buildRanking(
+                    (state.ranking || []).map((entry) => ({
+                        ...entry,
+                        bidAt: entry.bidAt || winner.receivedAt
+                    })),
+                    bidder,
+                    Number(winner.bidPrice),
+                    winner.receivedAt
+                );
+
+                latestAuction.currentPrice = Number(winner.bidPrice);
+                latestAuction.highestBidderId = bidder.id;
+
+                const remainingSeconds = Math.ceil((new Date(latestAuction.endTime).getTime() - winner.serverTime) / 1000);
+                if (remainingSeconds <= latestAuction.extensionTriggerSeconds && Number(winner.bidPrice) < Number(latestAuction.ceilingPrice)) {
+                    latestAuction.endTime = new Date(new Date(latestAuction.endTime).getTime() + (latestAuction.extensionSeconds * 1000));
+                    latestAuction.status = AUCTION_STATUS.EXTENDED;
+                    wasExtended = true;
+                }
+
+                if (Number(winner.bidPrice) === Number(latestAuction.ceilingPrice)) {
+                    latestAuction.status = AUCTION_STATUS.SOLD;
+                    latestAuction.resultMessage = '达到封顶价，已成交';
+                }
+
+                await latestAuction.save({ transaction });
+                await BidRecord.create({
+                    auctionId: latestAuction.id,
+                    userId: bidder.id,
+                    bidPrice: Number(winner.bidPrice),
+                    idempotencyKey: winner.idempotencyKey
+                }, { transaction });
+                await switchLeadingBidDepositHold({
+                    auctionId: latestAuction.id,
+                    previousUserId: previousLeaderId,
+                    nextUserId: bidder.id,
+                    nextBidPrice: Number(winner.bidPrice),
+                    transaction
+                });
+            });
+
+            if (!latestAuction || !bidder || !ranking) {
                 return;
             }
-
-            const previousLeaderId = state.highestBidderId;
-            const ranking = buildRanking(
-                (state.ranking || []).map((entry) => ({
-                    ...entry,
-                    bidAt: entry.bidAt || winner.receivedAt
-                })),
-                bidder,
-                Number(winner.bidPrice),
-                winner.receivedAt
-            );
-
-            auction.currentPrice = Number(winner.bidPrice);
-            auction.highestBidderId = bidder.id;
-
-            const remainingSeconds = Math.ceil((new Date(auction.endTime).getTime() - winner.serverTime) / 1000);
-            let wasExtended = false;
-            if (remainingSeconds <= auction.extensionTriggerSeconds && Number(winner.bidPrice) < Number(auction.ceilingPrice)) {
-                auction.endTime = new Date(new Date(auction.endTime).getTime() + (auction.extensionSeconds * 1000));
-                auction.status = AUCTION_STATUS.EXTENDED;
-                wasExtended = true;
-            }
-
-            if (Number(winner.bidPrice) === Number(auction.ceilingPrice)) {
-                auction.status = AUCTION_STATUS.SOLD;
-                auction.resultMessage = 'Reached ceiling price, auto sold.';
-            }
-
-            await auction.save();
-            await BidRecord.create({
-                auctionId: auction.id,
-                userId: bidder.id,
-                bidPrice: Number(winner.bidPrice),
-                idempotencyKey: winner.idempotencyKey
-            });
 
             const nextState = {
                 currentPrice: Number(winner.bidPrice),
@@ -305,28 +475,84 @@ class BidService {
                 lastBidAt: winner.receivedAt
             };
 
-            await this.realtimeStore.saveAuctionState(auction.id, nextState);
+            await this.realtimeStore.saveAuctionState(latestAuction.id, nextState);
+            await this.cacheConsistencyService?.invalidateAuction(latestAuction.id, latestAuction.liveRoomId);
             this.cacheService.metrics.bidSuccess += 1;
 
-            if (auction.status === AUCTION_STATUS.SOLD) {
-                await createOrderFromAuction(auction);
-                this.auctionService.clearAuctionTimers(auction.id);
-            } else {
-                await this.auctionService.syncSchedule(auction);
+            if (invalidBids.length) {
+                await BidRequestToken.update({
+                    status: 'FAILED',
+                    errorMessage: '当前出价未满足本轮有效出价条件',
+                    processedAt: new Date()
+                }, {
+                    where: {
+                        auctionId: latestAuction.id,
+                        idempotencyKey: invalidBids.map((entry) => entry.idempotencyKey)
+                    }
+                });
             }
 
-            this.queueBufferedBroadcast(auction.id, async () => {
-                const latestAuction = await this.auctionService.getAuction(auction.id);
+            if (outbidBids.length) {
+                await BidRequestToken.update({
+                    status: 'FAILED',
+                    errorMessage: '本轮出价已被更高出价超过',
+                    processedAt: new Date()
+                }, {
+                    where: {
+                        auctionId: latestAuction.id,
+                        idempotencyKey: outbidBids.map((entry) => entry.idempotencyKey)
+                    }
+                });
+            }
+
+            await BidRequestToken.update({
+                status: 'SUCCESS',
+                responsePayload: JSON.stringify({
+                    type: 'accepted',
+                    status: 'SUCCESS',
+                    auctionId: latestAuction.id,
+                    bidPrice: Number(winner.bidPrice),
+                    highestBidderId: bidder.id,
+                    settledAt: Date.now()
+                }),
+                errorMessage: null,
+                processedAt: new Date()
+            }, {
+                where: {
+                    auctionId: latestAuction.id,
+                    userId: bidder.id,
+                    idempotencyKey: winner.idempotencyKey
+                }
+            });
+
+            if (latestAuction.status === AUCTION_STATUS.SOLD) {
+                await createOrderFromAuction(latestAuction);
+                this.auctionService.clearAuctionTimers(latestAuction.id);
+                if (latestAuction.autoStartNextLotEnabled) {
+                    this.auctionService.scheduleNextLot(
+                        latestAuction.liveRoomId,
+                        Number(latestAuction.autoStartNextLotDelaySeconds || 5)
+                    );
+                }
+            } else {
+                await this.auctionService.syncSchedule(latestAuction);
+            }
+
+            this.queueBufferedBroadcast(latestAuction.id, async () => {
+                if (this.isShuttingDown) {
+                    return;
+                }
+                const hydratedAuction = await this.auctionService.getAuction(latestAuction.id);
                 await this.auctionService.realtime?.broadcastBidOutcome({
                     type: 'accepted',
-                    auction,
+                    auction: latestAuction,
                     state: nextState,
                     previousLeaderId,
                     wasExtended,
                     repeated: false,
-                    recommendedBid: Math.min(Number(auction.ceilingPrice), Number(winner.bidPrice) + Number(auction.incrementAmount)),
+                    recommendedBid: Math.min(Number(latestAuction.ceilingPrice), Number(winner.bidPrice) + Number(latestAuction.incrementAmount)),
                     settledAt: Date.now(),
-                    latestAuction,
+                    latestAuction: hydratedAuction,
                     invalidBids,
                     outbidBids
                 });
@@ -335,6 +561,10 @@ class BidService {
     }
 
     queueBufferedBroadcast(auctionId, handler) {
+        if (this.isShuttingDown) {
+            return;
+        }
+
         const key = String(auctionId);
         if (this.broadcastTimers.has(key)) {
             return;
@@ -342,13 +572,17 @@ class BidService {
 
         const timer = setTimeout(async () => {
             this.broadcastTimers.delete(key);
+            if (this.isShuttingDown) {
+                return;
+            }
             await handler();
-        }, WINDOW_MS);
+        }, BROADCAST_BUFFER_MS);
 
         this.broadcastTimers.set(key, timer);
     }
 
     shutdown() {
+        this.isShuttingDown = true;
         for (const timer of this.windowTimers.values()) {
             clearTimeout(timer);
         }
@@ -360,4 +594,4 @@ class BidService {
     }
 }
 
-module.exports = { BidService, WINDOW_MS, getWindowId, getWindowMinimumBid, buildRanking, classifyWindowBids };
+module.exports = { BidService, WINDOW_MS, BROADCAST_BUFFER_MS, getWindowId, getWindowMinimumBid, buildRanking, classifyWindowBids };
