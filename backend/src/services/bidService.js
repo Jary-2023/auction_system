@@ -437,8 +437,7 @@ class BidService {
                 latestAuction.highestBidderId = bidder.id;
 
                 const remainingSeconds = Math.ceil((new Date(latestAuction.endTime).getTime() - winner.serverTime) / 1000);
-                const extensionWindowSeconds = Math.max(Number(latestAuction.extensionTriggerSeconds || 0), 180);
-                if (remainingSeconds <= extensionWindowSeconds && Number(winner.bidPrice) < Number(latestAuction.ceilingPrice)) {
+                if (remainingSeconds <= latestAuction.extensionTriggerSeconds && Number(winner.bidPrice) < Number(latestAuction.ceilingPrice)) {
                     latestAuction.endTime = new Date(new Date(latestAuction.endTime).getTime() + (latestAuction.extensionSeconds * 1000));
                     latestAuction.status = AUCTION_STATUS.EXTENDED;
                     wasExtended = true;

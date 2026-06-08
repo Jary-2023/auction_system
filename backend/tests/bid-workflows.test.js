@@ -190,9 +190,9 @@ test('bid workflow: rejects bid over ceiling price', { concurrency: false }, asy
     await context.cacheService.disconnect();
 });
 
-test('bid workflow: successful bid within last 3 minutes extends auction end time', { concurrency: false }, async () => {
+test('bid workflow: successful bid within configured extension window extends auction end time', { concurrency: false }, async () => {
     const context = await buildContext();
-    const originalEndTime = new Date(Date.now() + 120_000);
+    const originalEndTime = new Date(Date.now() + 15_000);
 
     await context.auction.update({
         endTime: originalEndTime,
