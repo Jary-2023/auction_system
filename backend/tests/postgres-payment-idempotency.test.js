@@ -179,3 +179,103 @@ test('postgres: seller deposit does not double charge with the same payment toke
     assert.equal(ledgers.filter((entry) => entry.type === 'seller_deposit').length, 1);
     context.paymentIdempotencyService.shutdown();
 });
+
+test('postgres: concurrent payOrder requests on the same order produce one success state and one repeat-safe result', { concurrency: false }, async () => {
+    const context = await buildContext();
+    try {
+        const buyer = await models.User.create({
+            username: `pg_concurrent_buyer_${Date.now()}`,
+            displayName: 'PG Concurrent Buyer',
+            role: constants.USER_ROLES.USER
+        });
+
+        const seller = await models.User.create({
+            username: `pg_concurrent_seller_${Date.now()}`,
+            displayName: 'PG Concurrent Seller',
+            role: constants.USER_ROLES.MERCHANT_ADMIN,
+            sellerDepositPaid: true,
+            sellerDepositAmount: 50000
+        });
+
+        const item = await models.AuctionItem.create({
+            sellerId: seller.id,
+            name: 'PG Concurrent Payment Lot',
+            imageUrl: '',
+            imageUrls: [],
+            description: 'postgres concurrent payment lot'
+        });
+
+        const auction = await models.Auction.create({
+            liveRoomId: `pg-concurrent-room-${Date.now()}`,
+            liveRoomTitle: 'PG Concurrent Payment Room',
+            autoStartNextLotEnabled: false,
+            autoStartNextLotDelaySeconds: 5,
+            lotOrder: 1,
+            itemId: item.id,
+            sellerId: seller.id,
+            title: 'PG Concurrent Payment Auction',
+            startingPrice: 999,
+            incrementAmount: 10,
+            ceilingPrice: 3000,
+            startTime: new Date(Date.now() - 1000),
+            endTime: new Date(Date.now() + 60_000),
+            extensionSeconds: 10,
+            extensionTriggerSeconds: 20,
+            status: constants.AUCTION_STATUS.ACTIVE,
+            currentPrice: 999
+        });
+
+        const order = await models.Order.create({
+            auctionId: auction.id,
+            itemId: item.id,
+            buyerId: buyer.id,
+            finalPrice: 999,
+            paymentStatus: constants.PAYMENT_STATUS.PENDING,
+            shippingStatus: constants.SHIPPING_STATUS.PENDING,
+            sellerNote: '',
+            receiverName: 'PG Concurrent Buyer',
+            receiverPhone: '13800000000',
+            receiverAddress: 'PG Concurrent Address'
+        });
+
+        await models.PaymentOrder.create({
+            orderId: order.id,
+            buyerId: buyer.id,
+            amount: 999,
+            status: 'pending',
+            paymentChannel: 'mock_gateway',
+            externalPaymentNo: `PG-CONCURRENT-PAY-${order.id}`
+        });
+
+        const issued = await issueToken(context.paymentIdempotencyService, {
+            businessType: 'order_pay',
+            businessKey: `pg_concurrent_order_pay:${order.id}`,
+            userId: buyer.id,
+            amount: 999
+        });
+
+        const results = await Promise.allSettled([
+            services.payOrder(order.id, buyer, issued.token, context.paymentIdempotencyService),
+            services.payOrder(order.id, buyer, issued.token, context.paymentIdempotencyService)
+        ]);
+
+        const fulfilled = results.filter((entry) => entry.status === 'fulfilled');
+        const rejected = results.filter((entry) => entry.status === 'rejected');
+        const latestOrder = await models.Order.findByPk(order.id);
+        const paymentOrder = await models.PaymentOrder.findOne({ where: { orderId: order.id } });
+        const ledgers = await models.WalletLedger.findAll({ where: { orderId: order.id, type: 'payment' } });
+
+        assert.equal(fulfilled.length, 1);
+        assert.equal(rejected.length, 1);
+        assert.equal(fulfilled[0].value.paymentStatus, constants.PAYMENT_STATUS.PAID);
+        assert.match(
+            String(rejected[0].reason?.code || rejected[0].reason?.message || ''),
+            /PAYMENT_REQUEST_PROCESSING|PAYMENT_REQUEST_STATE_CHANGED/
+        );
+        assert.equal(latestOrder.paymentStatus, constants.PAYMENT_STATUS.PAID);
+        assert.equal(paymentOrder.status, 'paid');
+        assert.equal(ledgers.length, 1);
+    } finally {
+        context.paymentIdempotencyService.shutdown();
+    }
+});

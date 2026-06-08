@@ -349,10 +349,12 @@ Current PostgreSQL test coverage:
 - seller deposit idempotency
 - bid deposit hold freeze / release / forfeit flow
 - order row-lock visible-after-commit behavior
+- concurrent payOrder competition on the same order
+- concurrent bids within the same bid window
 
 Current validated PostgreSQL result:
 
-- `npm run test:postgres` passed with 7 / 7 tests
+- `npm run test:postgres` passed with 9 / 9 tests
 
 Boundary kept in this round:
 
@@ -363,6 +365,7 @@ This means:
 
 - SQLite remains the fast local regression layer
 - PostgreSQL is now available for database-behavior validation on critical payment paths
+- PostgreSQL now also covers two high-value concurrency scenarios on funds and bidding
 
 ## 8. Conclusion
 
