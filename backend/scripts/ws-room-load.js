@@ -106,12 +106,31 @@ async function register(port, username, password) {
 }
 
 async function topUpBidDeposit(port, token, amount = 3000) {
+    const paymentTokenResponse = await requestJson({
+        method: 'POST',
+        path: '/api/auth/payment-token',
+        port,
+        token,
+        body: {
+            businessType: 'bid_deposit',
+            businessKey: `ws_room_bid_deposit_topup:self:${amount}`,
+            amount
+        }
+    });
+
+    if (paymentTokenResponse.status !== 201 || !paymentTokenResponse.json?.token) {
+        throw new Error(`bid deposit payment token failed: ${paymentTokenResponse.status} ${paymentTokenResponse.text}`);
+    }
+
     const response = await requestJson({
         method: 'POST',
         path: '/api/auth/bid-deposit',
         port,
         token,
-        body: { amount }
+        body: {
+            amount,
+            paymentToken: paymentTokenResponse.json.token
+        }
     });
 
     if (response.status !== 200) {
@@ -138,13 +157,34 @@ async function loginMerchantReadyUser(port, usernameBase, password) {
             licenseNumber: `WS-${Date.now()}`
         }
     });
-    await requestJson({
+    const sellerDepositTokenResponse = await requestJson({
+        method: 'POST',
+        path: '/api/auth/payment-token',
+        port,
+        token: account.token,
+        body: {
+            businessType: 'seller_deposit',
+            businessKey: 'ws_room_seller_deposit:self:50000',
+            amount: 50000
+        }
+    });
+    if (sellerDepositTokenResponse.status !== 201 || !sellerDepositTokenResponse.json?.token) {
+        throw new Error(`seller deposit payment token failed: ${sellerDepositTokenResponse.status} ${sellerDepositTokenResponse.text}`);
+    }
+
+    const sellerDepositResponse = await requestJson({
         method: 'POST',
         path: '/api/auth/seller-deposit',
         port,
         token: account.token,
-        body: { amount: 6000 }
+        body: {
+            amount: 50000,
+            paymentToken: sellerDepositTokenResponse.json.token
+        }
     });
+    if (sellerDepositResponse.status !== 200) {
+        throw new Error(`seller deposit failed: ${sellerDepositResponse.status} ${sellerDepositResponse.text}`);
+    }
     return account;
 }
 
