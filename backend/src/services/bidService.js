@@ -42,18 +42,24 @@ function getWindowMinimumBid(auction, state) {
     return currentPrice + Number(auction.incrementAmount);
 }
 
-function buildPendingResponse({ auction, bidPrice, windowId, serverTime, depositWarning = null }) {
+function buildPendingResponse({ auction, bidPrice, windowId, serverTime, depositWarning = null, recommendedBids = null }) {
     return {
         type: 'pending',
         status: 'PENDING',
         auctionId: auction.id,
         bidPrice,
+        currentPrice: Number(bidPrice),
+        endTime: auction.endTime,
+        remainingSeconds: Math.max(0, Math.ceil((new Date(auction.endTime).getTime() - serverTime) / 1000)),
+        wasExtended: false,
+        extensionSeconds: Number(auction.extensionSeconds || 0),
         serverTime,
         windowId,
         recommendedBid: Math.min(
             Number(auction.ceilingPrice),
             bidPrice + Number(auction.incrementAmount || 0)
         ),
+        recommendedBids: Array.isArray(recommendedBids) ? recommendedBids : [],
         depositWarning
     };
 }
@@ -112,6 +118,22 @@ function classifyWindowBids(bids, minimumBid, ceilingPrice) {
     };
 }
 
+function recordStage(metrics, group, stage, durationMs) {
+    const totalKey = group === 'bid' ? 'bidStageTotals' : 'settleStageTotals';
+    const maxKey = group === 'bid' ? 'bidStageMax' : 'settleStageMax';
+    metrics[totalKey][stage] = Number(metrics[totalKey][stage] || 0) + Number(durationMs || 0);
+    metrics[maxKey][stage] = Math.max(Number(metrics[maxKey][stage] || 0), Number(durationMs || 0));
+}
+
+async function measureStage(metrics, group, stage, task) {
+    const startedAt = Date.now();
+    try {
+        return await task();
+    } finally {
+        recordStage(metrics, group, stage, Date.now() - startedAt);
+    }
+}
+
 class BidService {
     constructor(realtimeStore, auctionService, cacheService, syncService, cacheConsistencyService = null) {
         this.realtimeStore = realtimeStore;
@@ -126,9 +148,10 @@ class BidService {
 
     async placeBid({ auctionId, bidPrice, idempotencyKey, user }) {
         const startedAt = Date.now();
+        const metrics = this.cacheService.metrics;
         const normalizedAuctionId = normalizeAuctionId(auctionId);
-        this.cacheService.metrics.bidRequests += 1;
-        this.cacheService.metrics.bidInFlight += 1;
+        metrics.bidRequests += 1;
+        metrics.bidInFlight += 1;
 
         if (!idempotencyKey) {
             this.cacheService.metrics.bidRejected += 1;
@@ -144,9 +167,9 @@ class BidService {
                 idempotencyKey
             });
 
-            const existingToken = await BidRequestToken.findOne({
+            const existingToken = await measureStage(metrics, 'bid', 'idempotency_lookup_ms', async () => BidRequestToken.findOne({
                 where: { businessKey }
-            });
+            }));
 
             if (existingToken) {
                 if (existingToken.status === 'PROCESSING') {
@@ -163,7 +186,7 @@ class BidService {
                 throw new HttpError(409, existingToken.errorMessage || '上一笔出价已失败，请重新出价', 'BID_REQUEST_FAILED');
             }
 
-            const bidToken = await BidRequestToken.create({
+            const bidToken = await measureStage(metrics, 'bid', 'idempotency_create_ms', async () => BidRequestToken.create({
                 businessKey,
                 auctionId: normalizedAuctionId,
                 userId: user.id,
@@ -175,9 +198,9 @@ class BidService {
                     bidPrice,
                     idempotencyKey
                 })
-            });
+            }));
 
-            const auction = await Auction.findByPk(normalizedAuctionId);
+            const auction = await measureStage(metrics, 'bid', 'load_auction_ms', async () => Auction.findByPk(normalizedAuctionId));
             if (!auction) {
                 await bidToken.update({
                     status: 'FAILED',
@@ -187,7 +210,7 @@ class BidService {
                 throw new HttpError(404, '拍卖不存在', 'AUCTION_NOT_FOUND');
             }
 
-            const bidder = await User.findByPk(user.id);
+            const bidder = await measureStage(metrics, 'bid', 'load_user_ms', async () => User.findByPk(user.id));
             if (!bidder) {
                 await bidToken.update({
                     status: 'FAILED',
@@ -197,11 +220,11 @@ class BidService {
                 throw new HttpError(401, '用户不存在', 'USER_NOT_FOUND');
             }
 
-            const depositCapacity = await assertBidDepositCapacity({
+            const depositCapacity = await measureStage(metrics, 'bid', 'deposit_check_ms', async () => assertBidDepositCapacity({
                 auctionId: auction.id,
                 userId: bidder.id,
                 targetBidPrice: bidPrice
-            });
+            }));
 
             if (false) {
                 const error = new HttpError(403, '参拍前需要先充值并冻结保证金', 'BID_DEPOSIT_REQUIRED');
@@ -218,8 +241,8 @@ class BidService {
                 throw error;
             }
 
-            if (await this.realtimeStore.isIdempotent(normalizedAuctionId, idempotencyKey)) {
-                const state = await this.realtimeStore.getAuctionState(auction);
+            if (await measureStage(metrics, 'bid', 'read_realtime_idempotency_ms', async () => this.realtimeStore.isIdempotent(normalizedAuctionId, idempotencyKey))) {
+                const state = await measureStage(metrics, 'bid', 'read_state_ms', async () => this.realtimeStore.getAuctionState(auction));
                 this.cacheService.metrics.bidRepeated += 1;
                 return {
                     type: 'accepted',
@@ -258,7 +281,7 @@ class BidService {
                 const error = new HttpError(400, '当前拍品未正确设置买断价，暂时无法出价', 'AUCTION_CEILING_NOT_CONFIGURED');
                 error.details = {
                     currentPrice: auction.currentPrice,
-                    nextMinimumBid: getWindowMinimumBid(auction, await this.realtimeStore.getAuctionState(auction)),
+                    nextMinimumBid: getWindowMinimumBid(auction, await measureStage(metrics, 'bid', 'read_state_ms', async () => this.realtimeStore.getAuctionState(auction))),
                     ceilingPrice: auction.ceilingPrice,
                     serverTime
                 };
@@ -271,7 +294,7 @@ class BidService {
             }
 
             if (bidPrice > Number(auction.ceilingPrice)) {
-                const state = await this.realtimeStore.getAuctionState(auction);
+                const state = await measureStage(metrics, 'bid', 'read_state_ms', async () => this.realtimeStore.getAuctionState(auction));
                 const minimumBid = getWindowMinimumBid(auction, state);
                 const error = new HttpError(400, `出价不能高于买断价 ¥ ${Number(auction.ceilingPrice).toFixed(2)}`, 'BID_OVER_CEILING');
                 error.details = {
@@ -289,7 +312,7 @@ class BidService {
             }
 
             const windowId = getWindowId(serverTime);
-            await this.realtimeStore.enqueueWindowBid(normalizedAuctionId, windowId, {
+            await measureStage(metrics, 'bid', 'enqueue_window_ms', async () => this.realtimeStore.enqueueWindowBid(normalizedAuctionId, windowId, {
                 auctionId: normalizedAuctionId,
                 userId: bidder.id,
                 username: bidder.username,
@@ -298,9 +321,9 @@ class BidService {
                 idempotencyKey,
                 serverTime,
                 receivedAt: new Date(serverTime).toISOString()
-            }, WINDOW_TTL_SECONDS);
+            }, WINDOW_TTL_SECONDS));
 
-            await this.realtimeStore.markIdempotent(normalizedAuctionId, idempotencyKey);
+            await measureStage(metrics, 'bid', 'mark_idempotent_ms', async () => this.realtimeStore.markIdempotent(normalizedAuctionId, idempotencyKey));
             this.scheduleWindowSettlement(normalizedAuctionId, windowId);
 
             const spent = Date.now() - startedAt;
@@ -313,21 +336,26 @@ class BidService {
                 bidPrice,
                 windowId,
                 serverTime,
-                depositWarning: depositCapacity.warning
+                depositWarning: depositCapacity.warning,
+                recommendedBids: await measureStage(metrics, 'bid', 'read_recommended_bids_ms', async () => this.realtimeStore.getRecommendedBids({
+                    ...(auction.toJSON ? auction.toJSON() : auction),
+                    currentPrice: bidPrice
+                }))
             });
 
-            await bidToken.update({
+            await measureStage(metrics, 'bid', 'write_pending_token_ms', async () => bidToken.update({
                 responsePayload: JSON.stringify(pendingResponse),
                 errorMessage: null
-            });
+            }));
 
             return pendingResponse;
         } catch (error) {
-            this.cacheService.metrics.bidRejected += 1;
+            metrics.bidRejected += 1;
             this.cacheService.incrementFailureCode(error.code || error.message || 'UNKNOWN_ERROR');
             throw error;
         } finally {
-            this.cacheService.metrics.bidInFlight = Math.max(0, this.cacheService.metrics.bidInFlight - 1);
+            recordStage(metrics, 'bid', 'total_place_bid_ms', Date.now() - startedAt);
+            metrics.bidInFlight = Math.max(0, metrics.bidInFlight - 1);
         }
     }
 
@@ -358,12 +386,14 @@ class BidService {
             return;
         }
 
+        const metrics = this.cacheService.metrics;
+        const startedAt = Date.now();
         await this.realtimeStore.withAuctionLock(auctionId, async () => {
             if (this.isShuttingDown) {
                 return;
             }
 
-            const auction = await Auction.findByPk(auctionId);
+            const auction = await measureStage(metrics, 'settle', 'load_auction_ms', async () => Auction.findByPk(auctionId));
             if (!auction) {
                 await this.realtimeStore.clearWindowBids(auctionId, windowId);
                 return;
@@ -374,14 +404,14 @@ class BidService {
                 return;
             }
 
-            const bids = await this.realtimeStore.readWindowBids(auctionId, windowId);
-            await this.realtimeStore.clearWindowBids(auctionId, windowId);
+            const bids = await measureStage(metrics, 'settle', 'read_window_bids_ms', async () => this.realtimeStore.readWindowBids(auctionId, windowId));
+            await measureStage(metrics, 'settle', 'clear_window_bids_ms', async () => this.realtimeStore.clearWindowBids(auctionId, windowId));
 
             if (!bids.length) {
                 return;
             }
 
-            const state = await this.realtimeStore.getAuctionState(auction);
+            const state = await measureStage(metrics, 'settle', 'read_state_ms', async () => this.realtimeStore.getAuctionState(auction));
             const minimumBid = getWindowMinimumBid(auction, state);
             const { winner, invalidBids, outbidBids } = classifyWindowBids(
                 bids,
@@ -407,7 +437,7 @@ class BidService {
             let ranking;
             let wasExtended = false;
 
-            await sequelize.transaction(async (transaction) => {
+            await measureStage(metrics, 'settle', 'db_transaction_ms', async () => sequelize.transaction(async (transaction) => {
                 latestAuction = await Auction.findByPk(auctionId, {
                     transaction,
                     lock: transaction.LOCK.UPDATE
@@ -462,7 +492,7 @@ class BidService {
                     nextBidPrice: Number(winner.bidPrice),
                     transaction
                 });
-            });
+            }));
 
             if (!latestAuction || !bidder || !ranking) {
                 return;
@@ -475,8 +505,12 @@ class BidService {
                 lastBidAt: winner.receivedAt
             };
 
-            await this.realtimeStore.saveAuctionState(latestAuction.id, nextState);
-            await this.cacheConsistencyService?.invalidateAuction(latestAuction.id, latestAuction.liveRoomId);
+            await measureStage(metrics, 'settle', 'save_state_ms', async () => this.realtimeStore.saveAuctionState(latestAuction.id, nextState));
+            const recommendedBids = await measureStage(metrics, 'settle', 'save_recommended_bids_ms', async () => this.realtimeStore.saveRecommendedBids({
+                ...(latestAuction.toJSON ? latestAuction.toJSON() : latestAuction),
+                currentPrice: nextState.currentPrice
+            }, null));
+            await measureStage(metrics, 'settle', 'invalidate_cache_ms', async () => this.cacheConsistencyService?.invalidateAuction(latestAuction.id, latestAuction.liveRoomId));
             this.cacheService.metrics.bidSuccess += 1;
 
             if (invalidBids.length) {
@@ -505,14 +539,21 @@ class BidService {
                 });
             }
 
-            await BidRequestToken.update({
+            await measureStage(metrics, 'settle', 'write_success_token_ms', async () => BidRequestToken.update({
                 status: 'SUCCESS',
                 responsePayload: JSON.stringify({
                     type: 'accepted',
                     status: 'SUCCESS',
                     auctionId: latestAuction.id,
                     bidPrice: Number(winner.bidPrice),
+                    currentPrice: Number(latestAuction.currentPrice),
                     highestBidderId: bidder.id,
+                    endTime: latestAuction.endTime,
+                    remainingSeconds: Math.max(0, Math.ceil((new Date(latestAuction.endTime).getTime() - Date.now()) / 1000)),
+                    wasExtended,
+                    extensionSeconds: Number(latestAuction.extensionSeconds || 0),
+                    recommendedBids,
+                    auctionStatus: latestAuction.status,
                     settledAt: Date.now()
                 }),
                 errorMessage: null,
@@ -523,7 +564,7 @@ class BidService {
                     userId: bidder.id,
                     idempotencyKey: winner.idempotencyKey
                 }
-            });
+            }));
 
             if (latestAuction.status === AUCTION_STATUS.SOLD) {
                 await createOrderFromAuction(latestAuction);
@@ -558,6 +599,7 @@ class BidService {
                 });
             });
         });
+        recordStage(metrics, 'settle', 'total_process_window_ms', Date.now() - startedAt);
     }
 
     queueBufferedBroadcast(auctionId, handler) {

@@ -27,6 +27,14 @@ function createServices() {
                     cacheMode: 'redis-layered',
                     cacheModeDetail: 'redis-layered',
                     redisEnabled: true,
+                    recommendedBidCacheHits: 8,
+                    recommendedBidCacheMisses: 2,
+                    bidStageTotals: {
+                        total_place_bid_ms: 120
+                    },
+                    bidStageMax: {
+                        total_place_bid_ms: 18
+                    },
                     redisReplicaLagMs: 180,
                     redisReplicaLagThresholdMs: 100,
                     redisReplicaHealthy: false,
@@ -223,6 +231,8 @@ test('health endpoint exposes database HA fields and merged observability metric
     assert.equal(payload.metrics.bidRequests, 3);
     assert.equal(payload.metrics.paymentPostActions.enqueued, 2);
     assert.equal(payload.metrics.redisReplicaLagFallbacks, 2);
+    assert.equal(payload.metrics.recommendedBidCacheHits, 8);
+    assert.equal(payload.metrics.bidStageTotals.total_place_bid_ms, 120);
   });
 
 test('metrics endpoint exports prometheus style counters', async () => {
@@ -236,6 +246,8 @@ test('metrics endpoint exports prometheus style counters', async () => {
     assert.match(response.body, /auction_database_failoverInProgress [01]/);
     assert.match(response.body, /auction_paymentPostActions_enqueued 2/);
     assert.match(response.body, /auction_cacheInfra_redisReplicaHealthy [01]/);
+    assert.match(response.body, /auction_cache_recommendedBidCacheHits 8/);
+    assert.match(response.body, /auction_cache_bidStageTotals_total_place_bid_ms 120/);
 });
 
 test('bid write path is rejected during database failover mode', async () => {

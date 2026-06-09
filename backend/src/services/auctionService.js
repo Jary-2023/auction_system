@@ -134,10 +134,15 @@ class AuctionService {
     async enrichAuctionState(auction) {
         await this.ensureAuctionLifecycle(auction);
         const state = await this.realtimeStore.getAuctionState(auction);
+        const recommendedBids = await this.realtimeStore.getRecommendedBids({
+            ...(auction.toJSON ? auction.toJSON() : auction),
+            currentPrice: state.currentPrice
+        });
         return serializeAuction(auction, {
             currentPrice: state.currentPrice,
             highestBidderId: state.highestBidderId,
-            ranking: state.ranking || []
+            ranking: state.ranking || [],
+            recommendedBids
         });
     }
 
@@ -420,6 +425,7 @@ class AuctionService {
                 highestBidderId: null,
                 ranking: []
             });
+            await this.realtimeStore.saveRecommendedBids(auction, null);
             await this.cacheConsistencyService?.invalidateAuction(auction.id, auction.liveRoomId);
 
             await this.syncSchedule(auction);
@@ -490,6 +496,7 @@ class AuctionService {
             highestBidderId: auction.highestBidderId,
             ranking: []
         });
+        await this.realtimeStore.saveRecommendedBids(auction, null);
         await this.cacheConsistencyService?.invalidateAuction(auction.id, auction.liveRoomId);
         await this.syncSchedule(auction);
         return this.getAuction(auction.id);

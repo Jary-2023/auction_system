@@ -1,3 +1,5 @@
+const env = require('../config/env');
+
 function auctionStateKey(auctionId) {
     return `auction:${auctionId}:state`;
 }
@@ -14,6 +16,10 @@ function bidWindowKey(auctionId, windowId) {
     return `auction:${auctionId}:window:${windowId}:bids`;
 }
 
+function recommendedBidsKey(auctionId) {
+    return `auction:${auctionId}:recommended-bids`;
+}
+
 function normalizeAuctionState(rawState, auction) {
     if (!rawState) {
         return {
@@ -28,6 +34,19 @@ function normalizeAuctionState(rawState, auction) {
         highestBidderId: rawState.highestBidderId ? Number(rawState.highestBidderId) : null,
         lastBidAt: rawState.lastBidAt || null
     };
+}
+
+function buildRecommendedBids(auction, currentPrice) {
+    const increments = Array.isArray(env.recommendedBidSteps) && env.recommendedBidSteps.length
+        ? env.recommendedBidSteps
+        : [1, 2, 3, 5];
+    const basePrice = Number(currentPrice ?? auction.currentPrice ?? auction.startingPrice ?? 0);
+    const ceilingPrice = Number(auction.ceilingPrice || Number.MAX_SAFE_INTEGER);
+    const recommended = increments
+        .map((step) => Number((basePrice + step).toFixed(2)))
+        .filter((price) => price <= ceilingPrice);
+
+    return Array.from(new Set(recommended));
 }
 
 class AuctionRealtimeStore {
@@ -89,6 +108,36 @@ class AuctionRealtimeStore {
         }
     }
 
+    async getRecommendedBids(auction) {
+        const key = recommendedBidsKey(auction.id);
+        const recommended = await this.cache.getJson(key, null, {
+            preferPrimary: true,
+            useLocalCache: true,
+            localTtlMs: 1000
+        });
+
+        if (Array.isArray(recommended) && recommended.length) {
+            this.cache.metrics.recommendedBidCacheHits += 1;
+            return recommended;
+        }
+
+        this.cache.metrics.recommendedBidCacheMisses += 1;
+        const fallback = buildRecommendedBids(auction, auction.currentPrice ?? auction.startingPrice);
+        await this.saveRecommendedBids(auction, fallback);
+        return fallback;
+    }
+
+    async saveRecommendedBids(auction, recommendedBids = null) {
+        const key = recommendedBidsKey(auction.id);
+        const next = Array.isArray(recommendedBids)
+            ? recommendedBids
+            : buildRecommendedBids(auction, auction.currentPrice ?? auction.startingPrice);
+        await this.cache.setJson(key, next, 30, {
+            preferPrimary: true
+        });
+        return next;
+    }
+
     async getRanking(auctionId) {
         return this.cache.getJson(rankingKey(auctionId), [], { preferPrimary: true });
     }
@@ -129,4 +178,11 @@ class AuctionRealtimeStore {
     }
 }
 
-module.exports = { AuctionRealtimeStore, auctionStateKey, rankingKey, bidWindowKey };
+module.exports = {
+    AuctionRealtimeStore,
+    auctionStateKey,
+    rankingKey,
+    bidWindowKey,
+    recommendedBidsKey,
+    buildRecommendedBids
+};
