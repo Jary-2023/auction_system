@@ -3,6 +3,18 @@ const { requireAuth, requireMerchantAdmin } = require('../middleware/auth');
 const { createFailoverGuard } = require('../middleware/failoverGuard');
 const { createIpProtectionMiddleware } = require('../middleware/ipProtection');
 const { createRateLimiterMiddleware } = require('../middleware/rateLimiter');
+const env = require('../config/env');
+
+function buildBidRateLimitKeyBuilders() {
+    const keyBuilders = [];
+    if (env.bidRateLimitByIp) {
+        keyBuilders.push((req, { ip }) => ({ dimension: 'ip', value: ip }));
+    }
+    if (env.bidRateLimitByUser) {
+        keyBuilders.push((req) => ({ dimension: 'user', value: req.user?.id }));
+    }
+    return keyBuilders;
+}
 
 function createAuctionRoutes(services) {
     const { auctionService, liveRoomService, bidService } = services;
@@ -19,12 +31,7 @@ function createAuctionRoutes(services) {
         maxRequests: 12,
         blockSeconds: 60,
         message: 'bid requests are too frequent, please wait a moment',
-        keyBuilders: [
-            (req, { ip }) => ({ dimension: 'ip', value: ip }),
-            (req) => ({ dimension: 'user', value: req.user?.id }),
-            (req) => ({ dimension: 'auction', value: req.params.auctionId }),
-            (req) => ({ dimension: 'bid-token', value: req.body?.idempotencyKey })
-        ]
+        keyBuilders: buildBidRateLimitKeyBuilders()
     });
     const bidFailoverGuard = createFailoverGuard({
         scope: 'bid_write',
@@ -186,4 +193,4 @@ function createAuctionRoutes(services) {
     return router;
 }
 
-module.exports = { createAuctionRoutes };
+module.exports = { createAuctionRoutes, buildBidRateLimitKeyBuilders };

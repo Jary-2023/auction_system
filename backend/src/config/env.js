@@ -60,6 +60,13 @@ function parseList(value) {
         .filter(Boolean);
 }
 
+function parseBoolean(value, fallback) {
+    if (value === undefined || value === null || value === '') {
+        return fallback;
+    }
+    return String(value).trim().toLowerCase() === 'true';
+}
+
 function resolveDatabaseSyncMode() {
     if (process.env.DB_SYNC_MODE) {
         return process.env.DB_SYNC_MODE;
@@ -132,6 +139,8 @@ module.exports = {
     alertEmailReceiver: parseString(process.env.ALERT_EMAIL_RECEIVER),
     metricsAlertMonitorEnabled: process.env.METRICS_ALERT_MONITOR_ENABLED !== 'false',
     metricsAlertMonitorIntervalMs: parseInteger(process.env.METRICS_ALERT_MONITOR_INTERVAL_MS, 60 * 1000),
+    bidRateLimitByIp: parseBoolean(process.env.BID_RATE_LIMIT_BY_IP, true),
+    bidRateLimitByUser: parseBoolean(process.env.BID_RATE_LIMIT_BY_USER, true),
     jwtSecret: parseString(process.env.JWT_SECRET, 'auction-master-secret'),
     corsOrigin: parseString(process.env.CORS_ORIGIN, '*'),
     sqliteStorage: parseString(process.env.SQLITE_STORAGE, './data/auction.sqlite'),
