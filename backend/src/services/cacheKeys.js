@@ -6,6 +6,14 @@ function auctionRankingKey(auctionId) {
     return `cache:auction:${auctionId}:ranking`;
 }
 
+function auctionBidReadKey(auctionId) {
+    return `cache:auction:${auctionId}:bid-read`;
+}
+
+function bidDepositSnapshotKey(userId) {
+    return `cache:user:${userId}:bid-deposit`;
+}
+
 function liveRoomDetailKey(liveRoomId) {
     return `cache:live-room:${liveRoomId}:detail`;
 }
@@ -21,6 +29,8 @@ function cacheInvalidationQueueKey() {
 module.exports = {
     auctionDetailKey,
     auctionRankingKey,
+    auctionBidReadKey,
+    bidDepositSnapshotKey,
     liveRoomDetailKey,
     liveRoomListKey,
     cacheInvalidationQueueKey

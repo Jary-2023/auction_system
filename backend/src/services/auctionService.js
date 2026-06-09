@@ -4,7 +4,8 @@ const { AUCTION_STATUS, USER_ROLES } = require('../constants');
 const { HttpError } = require('../utils/httpError');
 const { normalizeAuctionStatus } = require('../utils/auctionStatus');
 const { createOrderFromAuction } = require('./orderService');
-const { auctionDetailKey, auctionRankingKey } = require('./cacheKeys');
+const { auctionDetailKey, auctionRankingKey, auctionBidReadKey } = require('./cacheKeys');
+const { buildPrimaryJsonOptions, buildPrimaryManagedOptions } = require('./cacheReadPolicies');
 const { assertSellerDepositQualified } = require('./sellerDepositService');
 
 function normalizeAuctionId(auctionId) {
@@ -268,13 +269,13 @@ class AuctionService {
                 return null;
             }
             return this.enrichAuctionState(auction);
-        }, {
+        }, buildPrimaryManagedOptions({
             ttlSeconds: 15,
             staleTtlSeconds: 20,
             nullTtlSeconds: 5,
             cacheNull: true,
             useLocalCache: true
-        });
+        }));
 
         if (!cached) {
             throw new HttpError(404, 'auction not found', 'AUCTION_NOT_FOUND');
@@ -298,12 +299,47 @@ class AuctionService {
         return this.cacheService.getOrLoadJson(auctionRankingKey(normalizedAuctionId), async () => {
             const state = await this.realtimeStore.getAuctionState(auction);
             return state.ranking || [];
-        }, {
+        }, buildPrimaryManagedOptions({
             ttlSeconds: 10,
             staleTtlSeconds: 8,
             cacheNull: false,
             useLocalCache: true
-        });
+        }));
+    }
+
+    async getAuctionBidReadModel(auctionId) {
+        const normalizedAuctionId = normalizeAuctionId(auctionId);
+        if (!this.cacheService) {
+            const auction = await Auction.findByPk(normalizedAuctionId);
+            return auction ? this.buildAuctionBidReadModel(auction) : null;
+        }
+
+        return this.cacheService.getOrLoadJson(auctionBidReadKey(normalizedAuctionId), async () => {
+            const auction = await Auction.findByPk(normalizedAuctionId);
+            return auction ? this.buildAuctionBidReadModel(auction) : null;
+        }, buildPrimaryManagedOptions({
+            ttlSeconds: 10,
+            staleTtlSeconds: 8,
+            nullTtlSeconds: 3,
+            cacheNull: true,
+            localTtlMs: 500
+        }));
+    }
+
+    buildAuctionBidReadModel(auction) {
+        return {
+            id: Number(auction.id),
+            status: auction.status,
+            currentPrice: Number(auction.currentPrice || 0),
+            startingPrice: Number(auction.startingPrice || 0),
+            incrementAmount: Number(auction.incrementAmount || 0),
+            ceilingPrice: Number(auction.ceilingPrice || 0),
+            highestBidderId: auction.highestBidderId ? Number(auction.highestBidderId) : null,
+            endTime: auction.endTime,
+            extensionSeconds: Number(auction.extensionSeconds || 0),
+            extensionTriggerSeconds: Number(auction.extensionTriggerSeconds || 0),
+            liveRoomId: auction.liveRoomId
+        };
     }
 
     async createAuction(payload, user) {

@@ -3,7 +3,7 @@ const { AUCTION_STATUS } = require('../constants');
 const { HttpError } = require('../utils/httpError');
 const { createOrderFromAuction } = require('./orderService');
 const { normalizeAuctionId } = require('./auctionService');
-const { assertBidDepositCapacity, switchLeadingBidDepositHold } = require('./bidDepositHoldService');
+const { assertBidDepositCapacity, switchLeadingBidDepositHold, getBidDepositSnapshot } = require('./bidDepositHoldService');
 
 const WINDOW_MS = 200;
 const BROADCAST_BUFFER_MS = 25;
@@ -66,6 +66,20 @@ function buildPendingResponse({ auction, bidPrice, windowId, serverTime, deposit
 
 function buildBidBusinessKey({ auctionId, userId, idempotencyKey }) {
     return `bid:${auctionId}:${userId}:${idempotencyKey}`;
+}
+
+function buildDepositPreview(snapshot, auctionId, bidPrice) {
+    if (!snapshot) {
+        return null;
+    }
+    const requiredDeposit = Math.max(0, Number((Number(bidPrice || 0) * 0.07).toFixed(2)));
+    const availableForThisBid = Number(snapshot.bidDepositBalance || 0);
+    return {
+        auctionId: Number(auctionId),
+        requiredDeposit,
+        availableForThisBid,
+        hasSufficientBalance: availableForThisBid >= requiredDeposit
+    };
 }
 
 function safeParseJson(value, fallback = null) {
@@ -150,6 +164,7 @@ class BidService {
         const startedAt = Date.now();
         const metrics = this.cacheService.metrics;
         const normalizedAuctionId = normalizeAuctionId(auctionId);
+        const idempotencyMarkerKey = `bid:short:${normalizedAuctionId}:${user.id}:${idempotencyKey}`;
         metrics.bidRequests += 1;
         metrics.bidInFlight += 1;
 
@@ -161,6 +176,16 @@ class BidService {
         }
 
         try {
+            const acceptedShortKey = await measureStage(metrics, 'bid', 'short_idempotency_ms', async () => this.cacheService.setIfAbsent(
+                idempotencyMarkerKey,
+                '1',
+                15_000
+            ));
+            if (!acceptedShortKey) {
+                this.cacheService.metrics.bidRepeated += 1;
+                throw new HttpError(409, '当前出价请求正在处理中，请勿重复提交', 'BID_REQUEST_PROCESSING');
+            }
+
             const businessKey = buildBidBusinessKey({
                 auctionId: normalizedAuctionId,
                 userId: user.id,
@@ -200,7 +225,7 @@ class BidService {
                 })
             }));
 
-            const auction = await measureStage(metrics, 'bid', 'load_auction_ms', async () => Auction.findByPk(normalizedAuctionId));
+            const auction = await measureStage(metrics, 'bid', 'load_auction_ms', async () => this.auctionService.getAuctionBidReadModel(normalizedAuctionId));
             if (!auction) {
                 await bidToken.update({
                     status: 'FAILED',
@@ -220,9 +245,14 @@ class BidService {
                 throw new HttpError(401, '用户不存在', 'USER_NOT_FOUND');
             }
 
+            const depositSnapshot = await measureStage(metrics, 'bid', 'deposit_snapshot_ms', async () => getBidDepositSnapshot(
+                this.cacheService,
+                user.id
+            ));
+
             const depositCapacity = await measureStage(metrics, 'bid', 'deposit_check_ms', async () => assertBidDepositCapacity({
                 auctionId: auction.id,
-                userId: bidder.id,
+                userId: user.id,
                 targetBidPrice: bidPrice
             }));
 
@@ -337,6 +367,7 @@ class BidService {
                 windowId,
                 serverTime,
                 depositWarning: depositCapacity.warning,
+                depositPreview: buildDepositPreview(depositSnapshot, auction.id, bidPrice),
                 recommendedBids: await measureStage(metrics, 'bid', 'read_recommended_bids_ms', async () => this.realtimeStore.getRecommendedBids({
                     ...(auction.toJSON ? auction.toJSON() : auction),
                     currentPrice: bidPrice

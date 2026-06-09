@@ -1,6 +1,7 @@
 const { sequelize, User, BidDepositHold, DepositLedger, Order } = require('../models');
 const { HttpError } = require('../utils/httpError');
 const { markBuyerDefault } = require('./escrowOrderService');
+const { bidDepositSnapshotKey } = require('./cacheKeys');
 
 const BID_DEPOSIT_RATE = 0.07;
 const BID_DEPOSIT_WARNING_THRESHOLD = 0.8;
@@ -77,6 +78,35 @@ async function assertBidDepositCapacity({ auctionId, userId, targetBidPrice, tra
         usageRate: Number(usageRate.toFixed(4)),
         warning
     };
+}
+
+async function getBidDepositSnapshot(cacheService, userId) {
+    if (!cacheService || !userId) {
+        return null;
+    }
+    return cacheService.getJson(bidDepositSnapshotKey(userId), null, {
+        preferPrimary: true,
+        useLocalCache: true,
+        localTtlMs: 500
+    });
+}
+
+async function saveBidDepositSnapshot(cacheService, user) {
+    if (!cacheService || !user?.id) {
+        return null;
+    }
+    const snapshot = {
+        userId: Number(user.id),
+        bidDepositBalance: Number(user.bidDepositBalance || 0),
+        bidDepositFrozenAmount: Number(user.bidDepositFrozenAmount || 0),
+        updatedAt: new Date().toISOString()
+    };
+    await cacheService.setJson(bidDepositSnapshotKey(user.id), snapshot, 30, {
+        preferPrimary: true,
+        useLocalCache: true,
+        localTtlMs: 500
+    });
+    return snapshot;
 }
 
 async function freezeOrReuseBidDepositHold({ auctionId, userId, amount, reason = 'leading_bid', transaction = null }) {
@@ -279,6 +309,8 @@ module.exports = {
     BID_DEPOSIT_WARNING_THRESHOLD,
     getHoldAmountForAuction,
     getHoldAmountForBidPrice,
+    getBidDepositSnapshot,
+    saveBidDepositSnapshot,
     assertBidDepositCapacity,
     freezeOrReuseBidDepositHold,
     releaseBidDepositHold,

@@ -1,4 +1,5 @@
 const env = require('../config/env');
+const { buildPrimaryJsonOptions } = require('./cacheReadPolicies');
 
 function auctionStateKey(auctionId) {
     return `auction:${auctionId}:state`;
@@ -111,9 +112,9 @@ class AuctionRealtimeStore {
     async getRecommendedBids(auction) {
         const key = recommendedBidsKey(auction.id);
         const recommended = await this.cache.getJson(key, null, {
-            preferPrimary: true,
-            useLocalCache: true,
+            ...buildPrimaryJsonOptions({
             localTtlMs: 1000
+            })
         });
 
         if (Array.isArray(recommended) && recommended.length) {
@@ -133,13 +134,15 @@ class AuctionRealtimeStore {
             ? recommendedBids
             : buildRecommendedBids(auction, auction.currentPrice ?? auction.startingPrice);
         await this.cache.setJson(key, next, 30, {
-            preferPrimary: true
+            ...buildPrimaryJsonOptions({
+            localTtlMs: 1000
+            })
         });
         return next;
     }
 
     async getRanking(auctionId) {
-        return this.cache.getJson(rankingKey(auctionId), [], { preferPrimary: true });
+        return this.cache.getJson(rankingKey(auctionId), [], buildPrimaryJsonOptions());
     }
 
     async saveRanking(auctionId, ranking) {

@@ -405,8 +405,10 @@ class CacheService {
         return fallback;
     }
 
-    async setJson(key, value, ttlSeconds) {
+    async setJson(key, value, ttlSeconds, options = {}) {
         this.metrics.cacheWrites += 1;
+        const useLocalCache = options.useLocalCache !== false;
+        const localTtlMs = options.localTtlMs ?? (ttlSeconds ? ttlSeconds * 1000 : env.localCacheTtlMs);
         if (this.redisEnabled) {
             this.metrics.redisWrites += 1;
             const text = JSON.stringify(value);
@@ -415,11 +417,19 @@ class CacheService {
             } else {
                 await this.getWriteClient(key).set(key, text);
             }
-            this.setLocalEntry(key, value);
+            if (useLocalCache) {
+                this.setLocalEntry(key, value, localTtlMs);
+            } else {
+                this.memory.delete(key);
+            }
             return;
         }
 
-        this.setLocalEntry(key, value, ttlSeconds ? ttlSeconds * 1000 : env.localCacheTtlMs);
+        if (useLocalCache) {
+            this.setLocalEntry(key, value, localTtlMs);
+        } else {
+            this.memory.delete(key);
+        }
     }
 
     async appendJsonItem(key, value, ttlSeconds) {
