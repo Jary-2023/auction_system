@@ -1,9 +1,15 @@
 const { BidRecord, BidRequestToken, Auction, User, sequelize } = require('../models');
 const { AUCTION_STATUS } = require('../constants');
 const { HttpError } = require('../utils/httpError');
+const env = require('../config/env');
 const { createOrderFromAuction } = require('./orderService');
 const { normalizeAuctionId } = require('./auctionService');
-const { assertBidDepositCapacity, switchLeadingBidDepositHold, getBidDepositSnapshot } = require('./bidDepositHoldService');
+const {
+    assertBidDepositCapacity,
+    switchLeadingBidDepositHold,
+    getBidDepositSnapshot,
+    refreshBidDepositSnapshotByUserId
+} = require('./bidDepositHoldService');
 
 const WINDOW_MS = 200;
 const BROADCAST_BUFFER_MS = 25;
@@ -69,6 +75,20 @@ function buildBidBusinessKey({ auctionId, userId, idempotencyKey }) {
 }
 
 function buildDepositPreview(snapshot, auctionId, bidPrice) {
+    if (!snapshot) {
+        return null;
+    }
+    const requiredDeposit = Math.max(0, Number((Number(bidPrice || 0) * 0.07).toFixed(2)));
+    const availableForThisBid = Number(snapshot.bidDepositBalance || 0);
+    return {
+        auctionId: Number(auctionId),
+        requiredDeposit,
+        availableForThisBid,
+        hasSufficientBalance: availableForThisBid >= requiredDeposit
+    };
+}
+
+function buildMirrorDepositDecision(snapshot, auctionId, bidPrice) {
     if (!snapshot) {
         return null;
     }
@@ -235,7 +255,7 @@ class BidService {
                 throw new HttpError(404, '拍卖不存在', 'AUCTION_NOT_FOUND');
             }
 
-            const bidder = await measureStage(metrics, 'bid', 'load_user_ms', async () => User.findByPk(user.id));
+            const bidder = await measureStage(metrics, 'bid', 'load_user_ms', async () => this.auctionService.getUserBidReadModel(user.id));
             if (!bidder) {
                 await bidToken.update({
                     status: 'FAILED',
@@ -249,12 +269,43 @@ class BidService {
                 this.cacheService,
                 user.id
             ));
+            if (bidder && bidder.accountStatus && bidder.accountStatus !== 'ACTIVE') {
+                await bidToken.update({
+                    status: 'FAILED',
+                    errorMessage: 'account is not active',
+                    processedAt: new Date()
+                });
+                throw new HttpError(403, 'account is not active', 'ACCOUNT_NOT_ACTIVE');
+            }
+
+            const depositPreview = buildMirrorDepositDecision(depositSnapshot, auction.id, bidPrice);
+            if (env.bidDepositMirrorPreRejectEnabled && depositPreview && !depositPreview.hasSufficientBalance) {
+                const error = new HttpError(403, 'current bid deposit is insufficient for this bid', 'BID_DEPOSIT_AVAILABLE_INSUFFICIENT');
+                error.details = {
+                    requiredDeposit: depositPreview.requiredDeposit,
+                    currentDepositBalance: Number(depositSnapshot.bidDepositBalance || 0),
+                    currentFrozenAmount: Number(depositSnapshot.bidDepositFrozenAmount || 0),
+                    availableForThisBid: depositPreview.availableForThisBid,
+                    source: 'redis_mirror_pre_reject'
+                };
+                await bidToken.update({
+                    status: 'FAILED',
+                    errorMessage: error.message,
+                    processedAt: new Date()
+                });
+                throw error;
+            }
 
             const depositCapacity = await measureStage(metrics, 'bid', 'deposit_check_ms', async () => assertBidDepositCapacity({
                 auctionId: auction.id,
                 userId: user.id,
                 targetBidPrice: bidPrice
             }));
+            const acceptedByMirror = Boolean(
+                env.bidDepositMirrorPreAllowEnabled
+                && depositPreview
+                && depositPreview.hasSufficientBalance
+            );
 
             if (false) {
                 const error = new HttpError(403, '参拍前需要先充值并冻结保证金', 'BID_DEPOSIT_REQUIRED');
@@ -368,6 +419,7 @@ class BidService {
                 serverTime,
                 depositWarning: depositCapacity.warning,
                 depositPreview: buildDepositPreview(depositSnapshot, auction.id, bidPrice),
+                depositMirrorAccepted: acceptedByMirror,
                 recommendedBids: await measureStage(metrics, 'bid', 'read_recommended_bids_ms', async () => this.realtimeStore.getRecommendedBids({
                     ...(auction.toJSON ? auction.toJSON() : auction),
                     currentPrice: bidPrice
@@ -527,6 +579,16 @@ class BidService {
 
             if (!latestAuction || !bidder || !ranking) {
                 return;
+            }
+
+            const depositSnapshotRefreshUserIds = [
+                previousLeaderId,
+                bidder?.id
+            ].filter((value, index, values) => value && values.indexOf(value) === index);
+            for (const refreshUserId of depositSnapshotRefreshUserIds) {
+                // Redis mirror follows the committed Postgres truth after each settlement.
+                // eslint-disable-next-line no-await-in-loop
+                await measureStage(metrics, 'settle', 'refresh_deposit_snapshot_ms', async () => refreshBidDepositSnapshotByUserId(refreshUserId, this.cacheService));
             }
 
             const nextState = {

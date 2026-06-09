@@ -29,6 +29,7 @@ const { MerchantWorkspaceService } = require('./services/merchantWorkspaceServic
 const { AuctionAssistantService } = require('./services/auctionAssistantService');
 const { AssistantTranscriptionService } = require('./services/assistantTranscriptionService');
 const { PaymentIdempotencyService } = require('./services/paymentIdempotencyService');
+const { setCacheService } = require('./services/cacheLocator');
 const { ensureDefaultPermissions } = require('./services/accessControlService');
 const { bootstrapSettlements, listSettlementStatements, listWithdrawRequests, createWithdrawRequest, reviewWithdrawRequest } = require('./services/financeWorkflowService');
 const { createApp } = require('./app');
@@ -44,6 +45,7 @@ async function createServer() {
     logger.info('createServer: database bootstrap finished');
 
     const cacheService = new CacheService();
+    setCacheService(cacheService);
     logger.info('createServer: cache service created');
     await cacheService.connect();
     logger.info('createServer: cache service connected');

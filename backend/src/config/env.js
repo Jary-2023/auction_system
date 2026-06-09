@@ -60,6 +60,16 @@ function parseList(value) {
         .filter(Boolean);
 }
 
+function parseNumberList(value, fallback = []) {
+    if (typeof value !== 'string' || !value.trim()) {
+        return fallback;
+    }
+    return value
+        .split(',')
+        .map((item) => Number(item.trim()))
+        .filter((item) => Number.isFinite(item) && item > 0);
+}
+
 function parseBoolean(value, fallback) {
     if (value === undefined || value === null || value === '') {
         return fallback;
@@ -141,6 +151,9 @@ module.exports = {
     metricsAlertMonitorIntervalMs: parseInteger(process.env.METRICS_ALERT_MONITOR_INTERVAL_MS, 60 * 1000),
     bidRateLimitByIp: parseBoolean(process.env.BID_RATE_LIMIT_BY_IP, true),
     bidRateLimitByUser: parseBoolean(process.env.BID_RATE_LIMIT_BY_USER, true),
+    bidDepositMirrorPreRejectEnabled: parseBoolean(process.env.BID_DEPOSIT_MIRROR_PRE_REJECT_ENABLED, false),
+    bidDepositMirrorPreAllowEnabled: parseBoolean(process.env.BID_DEPOSIT_MIRROR_PRE_ALLOW_ENABLED, false),
+    recommendedBidSteps: parseNumberList(process.env.RECOMMENDED_BID_STEPS, [1, 2, 3, 5]),
     jwtSecret: parseString(process.env.JWT_SECRET, 'auction-master-secret'),
     corsOrigin: parseString(process.env.CORS_ORIGIN, '*'),
     sqliteStorage: parseString(process.env.SQLITE_STORAGE, './data/auction.sqlite'),

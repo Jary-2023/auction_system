@@ -15,7 +15,7 @@ const { PAYMENT_STATUS, SHIPPING_STATUS } = require('../constants');
 const { HttpError } = require('../utils/httpError');
 const { createNotification } = require('./notificationService');
 const { writeAuditLog } = require('./auditService');
-const { forfeitWinnerDeposit, releaseBidDepositHold } = require('./bidDepositHoldService');
+const { forfeitWinnerDeposit, releaseBidDepositHold, refreshBidDepositSnapshotByUserId } = require('./bidDepositHoldService');
 const { applySellerNonShipmentPenalty } = require('./sellerDepositService');
 const { ensureSettlementForOrder } = require('./financeWorkflowService');
 const {
@@ -250,6 +250,7 @@ async function payOrder(orderId, user, paymentToken, paymentIdempotencyService, 
             paymentOrderId: paymentOrder.id
         };
     });
+    await refreshBidDepositSnapshotByUserId(order.buyerId);
 
     await createNotification({
         userId: order.buyerId,

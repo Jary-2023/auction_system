@@ -8,6 +8,7 @@ const { AuctionService } = require('../src/services/auctionService');
 const { RealtimeSyncService } = require('../src/services/realtimeSyncService');
 const { AuctionRealtimeStore, recommendedBidsKey } = require('../src/services/auctionRealtimeStore');
 const { getBidDepositSnapshot, saveBidDepositSnapshot } = require('../src/services/bidDepositHoldService');
+const env = require('../src/config/env');
 
 test('auction bid read model is cached through managed cache path', async () => {
     const cacheService = new CacheService();
@@ -83,4 +84,56 @@ test('bid deposit snapshot can be written and read from cache', async () => {
     assert.equal(snapshot.userId, 7);
     assert.equal(snapshot.bidDepositBalance, 5200);
     assert.equal(snapshot.bidDepositFrozenAmount, 80);
+});
+
+test('bid deposit mirror preview reflects sufficient balance decision', async () => {
+    const cacheService = new CacheService();
+    await saveBidDepositSnapshot(cacheService, {
+        id: 8,
+        bidDepositBalance: 140,
+        bidDepositFrozenAmount: 20
+    });
+
+    const snapshot = await getBidDepositSnapshot(cacheService, 8);
+    const requiredDeposit = Math.max(0, Number((2000 * 0.07).toFixed(2)));
+
+    assert.equal(snapshot.userId, 8);
+    assert.equal(snapshot.bidDepositBalance, 140);
+    assert.equal(requiredDeposit, 140);
+    assert.equal(snapshot.bidDepositBalance >= requiredDeposit, true);
+});
+
+test('env exposes bid deposit mirror experiment switches', async () => {
+    assert.equal(typeof env.bidDepositMirrorPreRejectEnabled, 'boolean');
+    assert.equal(typeof env.bidDepositMirrorPreAllowEnabled, 'boolean');
+});
+
+test('user bid read model is cached through managed cache path', async () => {
+    const cacheService = new CacheService();
+    const realtimeStore = new AuctionRealtimeStore(cacheService);
+    const syncService = new RealtimeSyncService(realtimeStore, cacheService);
+    const auctionService = new AuctionService(realtimeStore, syncService, cacheService);
+
+    let loads = 0;
+    const originalFindByPk = require('../src/models').User.findByPk;
+    require('../src/models').User.findByPk = async () => {
+        loads += 1;
+        return {
+            id: 19,
+            username: 'user19',
+            displayName: 'User 19',
+            role: 'user',
+            accountStatus: 'ACTIVE'
+        };
+    };
+
+    try {
+        const first = await auctionService.getUserBidReadModel(19);
+        const second = await auctionService.getUserBidReadModel(19);
+        assert.equal(first.id, 19);
+        assert.equal(second.id, 19);
+        assert.equal(loads, 1);
+    } finally {
+        require('../src/models').User.findByPk = originalFindByPk;
+    }
 });

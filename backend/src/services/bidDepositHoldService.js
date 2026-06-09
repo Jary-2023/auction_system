@@ -2,6 +2,7 @@ const { sequelize, User, BidDepositHold, DepositLedger, Order } = require('../mo
 const { HttpError } = require('../utils/httpError');
 const { markBuyerDefault } = require('./escrowOrderService');
 const { bidDepositSnapshotKey } = require('./cacheKeys');
+const { getCacheService } = require('./cacheLocator');
 
 const BID_DEPOSIT_RATE = 0.07;
 const BID_DEPOSIT_WARNING_THRESHOLD = 0.8;
@@ -109,6 +110,17 @@ async function saveBidDepositSnapshot(cacheService, user) {
     return snapshot;
 }
 
+async function refreshBidDepositSnapshotByUserId(userId, cacheService = getCacheService()) {
+    if (!cacheService || !userId) {
+        return null;
+    }
+    const user = await User.findByPk(userId);
+    if (!user) {
+        return null;
+    }
+    return saveBidDepositSnapshot(cacheService, user);
+}
+
 async function freezeOrReuseBidDepositHold({ auctionId, userId, amount, reason = 'leading_bid', transaction = null }) {
     const numericAmount = Number(amount || 0);
     if (numericAmount <= 0) {
@@ -185,6 +197,10 @@ async function freezeOrReuseBidDepositHold({ auctionId, userId, amount, reason =
         note: `freeze leading bid deposit auction=${auctionId}`
     }, { transaction });
 
+    if (!transaction) {
+        await saveBidDepositSnapshot(getCacheService(), user);
+    }
+
     return hold;
 }
 
@@ -219,6 +235,10 @@ async function releaseBidDepositHold({ auctionId, userId, orderId = null, reason
         balanceAfter: Number(user.bidDepositBalance || 0),
         note: `release bid deposit auction=${auctionId}`
     }, { transaction });
+
+    if (!transaction) {
+        await saveBidDepositSnapshot(getCacheService(), user);
+    }
 
     return hold;
 }
@@ -263,6 +283,10 @@ async function forfeitBidDepositHold({ auctionId, userId, orderId = null, reason
         });
     }
 
+    if (!transaction) {
+        await saveBidDepositSnapshot(getCacheService(), user);
+    }
+
     return hold;
 }
 
@@ -286,7 +310,7 @@ async function switchLeadingBidDepositHold({ auctionId, previousUserId = null, n
 }
 
 async function forfeitWinnerDeposit(orderId, reason = 'buyer_default') {
-    return sequelize.transaction(async (transaction) => {
+    const hold = await sequelize.transaction(async (transaction) => {
         const order = await Order.findByPk(orderId, {
             transaction,
             lock: transaction.LOCK.UPDATE
@@ -302,6 +326,10 @@ async function forfeitWinnerDeposit(orderId, reason = 'buyer_default') {
             transaction
         });
     });
+    if (hold?.userId) {
+        await refreshBidDepositSnapshotByUserId(hold.userId);
+    }
+    return hold;
 }
 
 module.exports = {
@@ -311,6 +339,7 @@ module.exports = {
     getHoldAmountForBidPrice,
     getBidDepositSnapshot,
     saveBidDepositSnapshot,
+    refreshBidDepositSnapshotByUserId,
     assertBidDepositCapacity,
     freezeOrReuseBidDepositHold,
     releaseBidDepositHold,

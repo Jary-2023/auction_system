@@ -22,6 +22,7 @@ function createRealtimeStub() {
 test.before(async () => {
     ({ sequelize } = await preparePostgresTestDatabase());
     models = require('../src/models');
+    require('../src/services/cacheLocator').setCacheService(null);
     services = {
         CacheService: require('../src/services/cacheService').CacheService,
         AuctionRealtimeStore: require('../src/services/auctionRealtimeStore').AuctionRealtimeStore,
@@ -44,6 +45,7 @@ test.after(async () => {
 
 async function buildContext() {
     const cacheService = new services.CacheService();
+    require('../src/services/cacheLocator').setCacheService(cacheService);
     const paymentIdempotencyService = new services.PaymentIdempotencyService(cacheService);
     const realtimeStore = new services.AuctionRealtimeStore(cacheService);
     const syncService = new services.RealtimeSyncService(realtimeStore, cacheService);
@@ -142,11 +144,14 @@ test('postgres: first bid freezes bid deposit once', { concurrency: false }, asy
     const buyer = await models.User.findByPk(context.buyer.id);
     const hold = await models.BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: context.buyer.id } });
     const freezeLedger = await models.DepositLedger.findOne({ where: { userId: context.buyer.id, type: 'freeze' } });
+    const snapshot = await context.cacheService.getJson(`cache:user:${context.buyer.id}:bid-deposit`);
 
     assert.equal(Number(buyer.bidDepositBalance), 4930);
     assert.equal(Number(buyer.bidDepositFrozenAmount), 70);
     assert.equal(hold.status, 'FROZEN');
     assert.ok(freezeLedger);
+    assert.equal(Number(snapshot.bidDepositBalance), 4930);
+    assert.equal(Number(snapshot.bidDepositFrozenAmount), 70);
 
     await cleanupContext(context);
 });
@@ -175,11 +180,14 @@ test('postgres: order payment releases frozen bid deposit', { concurrency: false
     const buyer = await models.User.findByPk(context.buyer.id);
     const hold = await models.BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: context.buyer.id } });
     const releaseLedger = await models.DepositLedger.findOne({ where: { userId: context.buyer.id, type: 'release' } });
+    const snapshot = await context.cacheService.getJson(`cache:user:${context.buyer.id}:bid-deposit`);
 
     assert.equal(Number(buyer.bidDepositFrozenAmount), 0);
     assert.equal(Number(buyer.bidDepositBalance), 5000);
     assert.equal(hold.status, 'RELEASED');
     assert.ok(releaseLedger);
+    assert.equal(Number(snapshot.bidDepositBalance), 5000);
+    assert.equal(Number(snapshot.bidDepositFrozenAmount), 0);
 
     await cleanupContext(context);
 });
@@ -207,11 +215,14 @@ test('postgres: admin can forfeit frozen bid deposit for defaulted order', { con
     const buyer = await models.User.findByPk(context.buyer.id);
     const hold = await models.BidDepositHold.findOne({ where: { auctionId: context.auction.id, userId: context.buyer.id } });
     const forfeitLedger = await models.DepositLedger.findOne({ where: { userId: context.buyer.id, type: 'forfeit' } });
+    const snapshot = await context.cacheService.getJson(`cache:user:${context.buyer.id}:bid-deposit`);
 
     assert.equal(Number(buyer.bidDepositBalance), 4650);
     assert.equal(Number(buyer.bidDepositFrozenAmount), 0);
     assert.equal(hold.status, 'FORFEITED');
     assert.ok(forfeitLedger);
+    assert.equal(Number(snapshot.bidDepositBalance), 4650);
+    assert.equal(Number(snapshot.bidDepositFrozenAmount), 0);
 
     await cleanupContext(context);
 });

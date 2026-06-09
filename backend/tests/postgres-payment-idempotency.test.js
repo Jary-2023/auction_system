@@ -11,6 +11,7 @@ let constants;
 test.before(async () => {
     ({ sequelize } = await preparePostgresTestDatabase());
     models = require('../src/models');
+    require('../src/services/cacheLocator').setCacheService(null);
     services = {
         CacheService: require('../src/services/cacheService').CacheService,
         PaymentIdempotencyService: require('../src/services/paymentIdempotencyService').PaymentIdempotencyService,
@@ -29,6 +30,7 @@ test.after(async () => {
 
 async function buildContext() {
     const cacheService = new services.CacheService();
+    require('../src/services/cacheLocator').setCacheService(cacheService);
     const paymentIdempotencyService = new services.PaymentIdempotencyService(cacheService);
     return {
         cacheService,
@@ -59,10 +61,12 @@ test('postgres: bid deposit top-up does not double charge with the same payment 
     const first = await services.topUpBidDeposit(user.id, 3000, issued.token, context.paymentIdempotencyService);
     const second = await services.topUpBidDeposit(user.id, 3000, issued.token, context.paymentIdempotencyService);
     const ledgers = await models.DepositLedger.findAll({ where: { userId: user.id } });
+    const snapshot = await context.cacheService.getJson(`cache:user:${user.id}:bid-deposit`);
 
     assert.equal(Number(first.bidDepositBalance), 3000);
     assert.equal(Number(second.bidDepositBalance), 3000);
     assert.equal(ledgers.length, 1);
+    assert.equal(Number(snapshot.bidDepositBalance), 3000);
     context.paymentIdempotencyService.shutdown();
   });
 
@@ -142,10 +146,12 @@ test('postgres: order payment stays idempotent on repeated pay call', { concurre
     const first = await services.payOrder(order.id, buyer, issued.token, context.paymentIdempotencyService);
     const second = await services.payOrder(order.id, buyer, issued.token, context.paymentIdempotencyService);
     const ledgers = await models.WalletLedger.findAll({ where: { orderId: order.id, type: 'payment' } });
+    const snapshot = await context.cacheService.getJson(`cache:user:${buyer.id}:bid-deposit`);
 
     assert.equal(first.paymentStatus, constants.PAYMENT_STATUS.PAID);
     assert.equal(second.paymentStatus, constants.PAYMENT_STATUS.PAID);
     assert.equal(ledgers.length, 1);
+    assert.equal(Number(snapshot.bidDepositFrozenAmount || 0), 0);
     context.paymentIdempotencyService.shutdown();
 });
 

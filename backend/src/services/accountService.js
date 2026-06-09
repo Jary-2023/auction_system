@@ -5,6 +5,7 @@ const { buildApplicationQuote, getSellerRuleCatalog } = require('./sellerRuleSer
 const { assignRole } = require('./accessControlService');
 const { writeAuditLog } = require('./auditService');
 const { MIN_SELLER_DEPOSIT } = require('./sellerDepositService');
+const { refreshBidDepositSnapshotByUserId } = require('./bidDepositHoldService');
 
 const DEFAULT_BID_DEPOSIT_TARGET = getSellerRuleCatalog().bidDepositDefault || 3000;
 
@@ -93,7 +94,7 @@ async function topUpBidDeposit(userId, amount, paymentToken, paymentIdempotencyS
         throw new HttpError(400, 'invalid deposit amount', 'INVALID_DEPOSIT_AMOUNT');
     }
 
-    return paymentIdempotencyService.withExecution(paymentToken, null, async ({ tokenRecord, transaction }) => {
+    const result = await paymentIdempotencyService.withExecution(paymentToken, null, async ({ tokenRecord, transaction }) => {
         const lockedUser = await User.findByPk(userId, {
             transaction,
             lock: transaction.LOCK.UPDATE
@@ -113,6 +114,8 @@ async function topUpBidDeposit(userId, amount, paymentToken, paymentIdempotencyS
 
         return serializeUserAccount(lockedUser);
     });
+    await refreshBidDepositSnapshotByUserId(userId);
+    return result;
 }
 
 async function submitSellerApplication(userId, payload) {
