@@ -1,0 +1,52 @@
+﻿{
+  "ok": false,
+  "port": 3012,
+  "auctionId": 88,
+  "requestedClients": 300,
+  "connectedClients": 84,
+  "failedClients": 216,
+  "batchSize": 30,
+  "connectElapsedMs": 9268,
+  "broadcastBursts": 5,
+  "broadcastElapsedMs": 1819,
+  "eventCounters": {
+    "countdown_sync": 1428,
+    "price_changed": 420,
+    "window_results": 420,
+    "bid_settled": 420
+  },
+  "eventLatencyMs": {
+    "countdown_sync": {
+      "count": 1417,
+      "p50": 1,
+      "p95": 10,
+      "p99": 10,
+      "max": 10,
+      "average": 3.11
+    },
+    "price_changed": {
+      "count": 404,
+      "p50": 1,
+      "p95": 3,
+      "p99": 3,
+      "max": 3,
+      "average": 0.94
+    },
+    "window_results": {
+      "count": 420,
+      "p50": 12,
+      "p95": 14,
+      "p99": 15,
+      "max": 15,
+      "average": 12.23
+    },
+    "bid_settled": {
+      "count": 420,
+      "p50": 16,
+      "p95": 18,
+      "p99": 18,
+      "max": 18,
+      "average": 16.16
+    }
+  }
+}

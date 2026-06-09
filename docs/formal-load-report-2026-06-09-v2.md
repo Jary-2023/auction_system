@@ -227,3 +227,70 @@
 - `已完成资金正确性并发验证`
 - `已具备可持续扩展到更高规模压测的脚本与观测基础`
 
+## 10. Read QPS Supplement (2026-06-09)
+
+Artifacts:
+
+- [read-qps-suite.json](D:\edge downlode\Auction-System-main\backend\load-reports\formal-20260609-readws\read-qps-suite.json)
+- [ws-room-300.json](D:\edge downlode\Auction-System-main\backend\load-reports\formal-20260609-readws\ws-room-300.json)
+- [ws-room-500.json](D:\edge downlode\Auction-System-main\backend\load-reports\formal-20260609-readws\ws-room-500.json)
+
+Environment:
+
+- backend port: `3012`
+- read profile: `50 concurrency / 500 requests`
+- realtime adapter: `memory`
+
+Read endpoints:
+
+- `GET /api/auctions/live-rooms`
+  - success `500/500`
+  - average `85.12ms`
+  - p95 `126ms`
+  - p99 `166ms`
+  - max `171ms`
+  - QPS `563.06`
+- `GET /api/auctions/live-rooms/:liveRoomId`
+  - success `500/500`
+  - average `18.02ms`
+  - p95 `25ms`
+  - p99 `27ms`
+  - max `27ms`
+  - QPS `2702.7`
+- `GET /api/desktop/dashboard`
+  - success `500/500`
+  - average `72.14ms`
+  - p95 `83ms`
+  - p99 `89ms`
+  - max `92ms`
+  - QPS `680.27`
+
+WS 300 sample:
+
+- requested `300`
+- connected `84`
+- failed `216`
+- connect elapsed `9268ms`
+- 5 bursts elapsed `1819ms`
+- `countdown_sync` p95 `10ms`
+- `price_changed` p95 `3ms`
+- `window_results` p95 `14ms`
+- `bid_settled` p95 `18ms`
+
+WS 500 sample:
+
+- requested `500`
+- connected `76`
+- failed `424`
+- connect elapsed `10798ms`
+- 5 bursts elapsed `1805ms`
+- `countdown_sync` p95 `9ms`
+- `price_changed` p95 `2ms`
+- `window_results` p95 `13ms`
+- `bid_settled` p95 `18ms`
+
+Notes:
+
+- Current local bottleneck is connection success ratio, not post-connect broadcast latency.
+- WS samples are single-node local memory-adapter results, not Redis adapter multi-node results.
+- Back-to-back reruns can still hit payment-token preparation throttling during test setup; the persisted `ws-room-500.json` is the successful sample captured before that throttle recurred.

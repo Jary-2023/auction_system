@@ -7,6 +7,10 @@ function parseNumber(value, fallback) {
     return Number.isNaN(parsed) ? fallback : parsed;
 }
 
+function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function pushLatency(store, payload) {
     const serverTime = Number(payload?.serverTime || 0);
     if (!serverTime) {
@@ -86,6 +90,25 @@ function requestJson({ method, path: requestPath, port, token, body }) {
     });
 }
 
+async function requestJsonWithRetry(options, {
+    retries = 3,
+    retryDelayMs = 400,
+    shouldRetry = (response) => response?.status === 429
+} = {}) {
+    let lastResponse = null;
+    for (let attempt = 0; attempt < retries; attempt += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        const response = await requestJson(options);
+        lastResponse = response;
+        if (!shouldRetry(response) || attempt === retries - 1) {
+            return response;
+        }
+        // eslint-disable-next-line no-await-in-loop
+        await sleep(retryDelayMs * (attempt + 1));
+    }
+    return lastResponse;
+}
+
 async function register(port, username, password) {
     const response = await requestJson({
         method: 'POST',
@@ -106,14 +129,14 @@ async function register(port, username, password) {
 }
 
 async function topUpBidDeposit(port, token, amount = 3000) {
-    const paymentTokenResponse = await requestJson({
+    const paymentTokenResponse = await requestJsonWithRetry({
         method: 'POST',
         path: '/api/auth/payment-token',
         port,
         token,
         body: {
             businessType: 'bid_deposit',
-            businessKey: `ws_room_bid_deposit_topup:self:${amount}`,
+            businessKey: `ws_room_bid_deposit_topup:${Date.now()}:${Math.random().toString(36).slice(2)}:${amount}`,
             amount
         }
     });
@@ -157,14 +180,14 @@ async function loginMerchantReadyUser(port, usernameBase, password) {
             licenseNumber: `WS-${Date.now()}`
         }
     });
-    const sellerDepositTokenResponse = await requestJson({
+    const sellerDepositTokenResponse = await requestJsonWithRetry({
         method: 'POST',
         path: '/api/auth/payment-token',
         port,
         token: account.token,
         body: {
             businessType: 'seller_deposit',
-            businessKey: 'ws_room_seller_deposit:self:50000',
+            businessKey: `ws_room_seller_deposit:${Date.now()}:${Math.random().toString(36).slice(2)}:50000`,
             amount: 50000
         }
     });
