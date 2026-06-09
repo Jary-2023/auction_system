@@ -1,5 +1,6 @@
 const { HttpError } = require('../utils/httpError');
 const env = require('../config/env');
+const { buildPrimaryCounterOptions, buildPrimaryJsonOptions } = require('../services/cacheReadPolicies');
 
 function extractClientIp(req) {
     const forwardedFor = req.headers['x-forwarded-for'];
@@ -33,8 +34,9 @@ function createIpProtectionMiddleware(cacheService, options = {}) {
             const counterKey = `security:rate:${scope}:${ip}:${Math.floor(Date.now() / (windowSeconds * 1000))}`;
 
             const blocked = await cacheService.getJson(blockKey, null, {
-                preferPrimary: true,
-                useLocalCache: false
+                ...buildPrimaryJsonOptions({
+                    useLocalCache: false
+                })
             });
 
             if (blocked) {
@@ -42,7 +44,7 @@ function createIpProtectionMiddleware(cacheService, options = {}) {
             }
 
             const current = Number(await cacheService.incrementCounter(counterKey, windowSeconds, {
-                preferPrimary: true
+                ...buildPrimaryCounterOptions()
             }));
 
             if (current > maxRequests) {

@@ -1,5 +1,5 @@
 const env = require('../config/env');
-const { buildPrimaryJsonOptions } = require('./cacheReadPolicies');
+const { buildPrimaryJsonOptions, buildPrimaryListOptions, buildPrimaryHashOptions } = require('./cacheReadPolicies');
 
 function auctionStateKey(auctionId) {
     return `auction:${auctionId}:state`;
@@ -60,10 +60,7 @@ class AuctionRealtimeStore {
             const snapshot = await this.cache.getHashAndJson(
                 auctionStateKey(auction.id),
                 rankingKey(auction.id),
-                {
-                    localTtlMs: 200,
-                    preferPrimary: true
-                }
+                buildPrimaryHashOptions()
             );
             const rawState = snapshot.hash || null;
             const rawRanking = snapshot.json || null;
@@ -150,7 +147,7 @@ class AuctionRealtimeStore {
     }
 
     async isIdempotent(auctionId, key) {
-        const found = await this.cache.getSetMembership(idempotencyKey(auctionId), key, { preferPrimary: true });
+        const found = await this.cache.getSetMembership(idempotencyKey(auctionId), key, buildPrimaryListOptions());
         if (found) {
             this.cache.metrics.idempotencyHits += 1;
         }
@@ -173,7 +170,7 @@ class AuctionRealtimeStore {
     }
 
     async readWindowBids(auctionId, windowId) {
-        return this.cache.getJsonList(bidWindowKey(auctionId, windowId), { preferPrimary: true });
+        return this.cache.getJsonList(bidWindowKey(auctionId, windowId), buildPrimaryListOptions());
     }
 
     async clearWindowBids(auctionId, windowId) {

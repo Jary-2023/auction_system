@@ -1,5 +1,6 @@
 const { HttpError } = require('../utils/httpError');
 const { extractClientIp } = require('./ipProtection');
+const { buildPrimaryCounterOptions, buildPrimaryJsonOptions } = require('../services/cacheReadPolicies');
 
 function normalizeKeyPart(value, fallback = 'anonymous') {
     if (value === null || value === undefined || value === '') {
@@ -39,8 +40,9 @@ function createRateLimiterMiddleware(cacheService, options = {}) {
                 const counterKey = `security:rate:${scope}:${keyPart.dimension}:${keyPart.value}:${Math.floor(Date.now() / (windowSeconds * 1000))}`;
 
                 const blocked = await cacheService.getJson(blockKey, null, {
-                    preferPrimary: true,
-                    useLocalCache: false
+                    ...buildPrimaryJsonOptions({
+                        useLocalCache: false
+                    })
                 });
 
                 if (blocked) {
@@ -51,7 +53,7 @@ function createRateLimiterMiddleware(cacheService, options = {}) {
                 }
 
                 const current = Number(await cacheService.incrementCounter(counterKey, windowSeconds, {
-                    preferPrimary: true
+                    ...buildPrimaryCounterOptions()
                 }));
 
                 if (current > maxRequests) {

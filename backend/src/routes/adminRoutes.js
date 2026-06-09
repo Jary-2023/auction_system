@@ -2,6 +2,7 @@ const express = require('express');
 const { requireAuth, requirePlatformAdmin } = require('../middleware/auth');
 const { listReviewDashboard, reviewMerchantApplication, reviewContentTask, forfeitOrderDeposit, reviewAfterSaleByPlatform } = require('../services/adminService');
 const { reviewWithdrawRequest } = require('../services/financeWorkflowService');
+const { buildPrimaryJsonOptions } = require('../services/cacheReadPolicies');
 
 function createAdminRoutes(services = {}) {
     const router = express.Router();
@@ -57,8 +58,9 @@ function createAdminRoutes(services = {}) {
     router.get('/ops/cache-failover-recovery', requireAuth, requirePlatformAdmin, async (_req, res, next) => {
         try {
             const recovery = await services.cacheService?.getJson?.('cache:failover:recovery:last', null, {
-                preferPrimary: true,
-                useLocalCache: false
+                ...buildPrimaryJsonOptions({
+                    useLocalCache: false
+                })
             }) || null;
             res.json({
                 ok: true,
@@ -78,8 +80,9 @@ function createAdminRoutes(services = {}) {
                 reason: payload.reason || 'manual_ops_recovery'
             });
             const recovery = await services.cacheService?.getJson?.('cache:failover:recovery:last', null, {
-                preferPrimary: true,
-                useLocalCache: false
+                ...buildPrimaryJsonOptions({
+                    useLocalCache: false
+                })
             }) || null;
             res.json({
                 ok: true,

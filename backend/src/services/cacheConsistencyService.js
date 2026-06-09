@@ -5,6 +5,7 @@ const {
     liveRoomListKey,
     cacheInvalidationQueueKey
 } = require('./cacheKeys');
+const { buildPrimaryListOptions } = require('./cacheReadPolicies');
 
 const DEFAULT_SECOND_DELETE_DELAY_MS = 300;
 const RETRY_BASE_DELAY_MS = 500;
@@ -172,7 +173,7 @@ class CacheConsistencyService {
 
         this.processingQueue = true;
         try {
-            const items = await this.cacheService.getJsonList(cacheInvalidationQueueKey(), { preferPrimary: true });
+            const items = await this.cacheService.getJsonList(cacheInvalidationQueueKey(), buildPrimaryListOptions());
             if (!items.length) {
                 return;
             }

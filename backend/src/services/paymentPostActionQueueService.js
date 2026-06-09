@@ -1,6 +1,7 @@
 const env = require('../config/env');
 const { sequelize } = require('../models');
 const { PgAsyncQueueService } = require('./pgAsyncQueueService');
+const { buildPrimaryJsonOptions, buildPrimaryListOptions } = require('./cacheReadPolicies');
 
 const DEFAULT_QUEUE_KEY = 'queue:payment:post-actions';
 const DEFAULT_DLQ_KEY = 'queue:payment:post-actions:dlq';
@@ -104,8 +105,9 @@ class PaymentPostActionQueueService {
 
         const dedupeKey = this.buildDedupeKey(normalized.dedupeKey);
         const existing = await this.cacheService.getJson(dedupeKey, null, {
-            preferPrimary: true,
-            useLocalCache: !this.cacheService.redisEnabled
+            ...buildPrimaryJsonOptions({
+                useLocalCache: !this.cacheService.redisEnabled
+            })
         });
         if (existing) {
             this.metrics.deduped += 1;
@@ -144,8 +146,9 @@ class PaymentPostActionQueueService {
         this.processing = true;
         try {
             const items = await this.cacheService.getJsonList(DEFAULT_QUEUE_KEY, {
-                preferPrimary: true,
-                useLocalCache: !this.cacheService.redisEnabled
+                ...buildPrimaryListOptions({
+                    useLocalCache: !this.cacheService.redisEnabled
+                })
             });
             if (!items.length) {
                 return;
@@ -239,8 +242,9 @@ class PaymentPostActionQueueService {
             return this.pgQueue.listDlqItems(DEFAULT_QUEUE_NAME);
         }
         return this.cacheService.getJsonList(DEFAULT_DLQ_KEY, {
-            preferPrimary: true,
-            useLocalCache: false
+            ...buildPrimaryListOptions({
+                useLocalCache: false
+            })
         });
     }
 
