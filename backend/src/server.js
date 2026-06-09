@@ -29,6 +29,7 @@ const { MerchantWorkspaceService } = require('./services/merchantWorkspaceServic
 const { AuctionAssistantService } = require('./services/auctionAssistantService');
 const { AssistantTranscriptionService } = require('./services/assistantTranscriptionService');
 const { PaymentIdempotencyService } = require('./services/paymentIdempotencyService');
+const { SideEffectPublisher } = require('./services/sideEffectPublisher');
 const { setCacheService } = require('./services/cacheLocator');
 const { ensureDefaultPermissions } = require('./services/accessControlService');
 const { bootstrapSettlements, listSettlementStatements, listWithdrawRequests, createWithdrawRequest, reviewWithdrawRequest } = require('./services/financeWorkflowService');
@@ -58,6 +59,7 @@ async function createServer() {
         cacheService,
         createPaymentPostActionHandlers()
     );
+    const sideEffectPublisher = new SideEffectPublisher(paymentPostActionQueueService);
     const settlementWorkerService = new SettlementWorkerService();
     cacheConsistencyService.outboxService = cacheInvalidationOutboxService;
     cacheConsistencyService.start();
@@ -70,7 +72,7 @@ async function createServer() {
     const syncService = new RealtimeSyncService(realtimeStore, cacheService, alertService);
     const auctionAssistantService = new AuctionAssistantService();
     const auctionService = new AuctionService(realtimeStore, syncService, cacheService, cacheConsistencyService, auctionAssistantService);
-    const liveRoomService = new LiveRoomService({ cacheService, cacheConsistencyService });
+    const liveRoomService = new LiveRoomService({ cacheService, cacheConsistencyService, sideEffectPublisher });
     const liveStreamService = new LiveStreamService({ auctionService, liveRoomService, cacheService });
     const bidService = new BidService(realtimeStore, auctionService, cacheService, syncService, cacheConsistencyService);
     const mobileAuctionService = new MobileAuctionService();

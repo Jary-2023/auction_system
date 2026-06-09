@@ -2,6 +2,8 @@ const { LiveRoom, Auction, AuctionItem, User } = require('../models');
 const { AUCTION_STATUS, USER_ROLES } = require('../constants');
 const { HttpError } = require('../utils/httpError');
 const { liveRoomDetailKey, liveRoomListKey } = require('./cacheKeys');
+const { createNotification } = require('./notificationService');
+const { writeAuditLog } = require('./auditService');
 
 function buildRoomStatus(auctions, fallbackStatus = 'UPCOMING') {
     if ([AUCTION_STATUS.ACTIVE, AUCTION_STATUS.EXTENDED].some((status) => auctions.some((auction) => auction.status === status))) {
@@ -72,9 +74,52 @@ function serializeRoom(room, auctions = [], realtime = null) {
 }
 
 class LiveRoomService {
-    constructor({ cacheService, cacheConsistencyService } = {}) {
+    constructor({ cacheService, cacheConsistencyService, sideEffectPublisher } = {}) {
         this.cacheService = cacheService || null;
         this.cacheConsistencyService = cacheConsistencyService || null;
+        this.sideEffectPublisher = sideEffectPublisher || null;
+    }
+
+    async publishWorkspaceSideEffects(user, room, action, detail = {}) {
+        const notificationTask = this.sideEffectPublisher?.publishNotification?.({
+            userId: user?.id || null,
+            type: 'system',
+            title: '直播间配置已更新',
+            content: `直播间 ${room?.title || room?.roomKey || ''} 已完成${action}。`,
+            dedupeKey: `live_room_notification:${action}:${room?.roomKey || room?.id || 'unknown'}:${detail.updatedAt || 'na'}`
+        });
+        const auditTask = this.sideEffectPublisher?.publishAuditLog?.({
+            actorUserId: user?.id || null,
+            action: `live_room.${action}`,
+            targetType: 'live_room',
+            targetId: room?.roomKey || room?.id || '',
+            detail,
+            dedupeKey: `live_room_audit:${action}:${room?.roomKey || room?.id || 'unknown'}:${detail.updatedAt || 'na'}`
+        });
+
+        const [queuedNotification, queuedAudit] = await Promise.all([
+            notificationTask || null,
+            auditTask || null
+        ]);
+
+        if (!queuedNotification) {
+            await createNotification({
+                userId: user?.id || null,
+                title: '直播间配置已更新',
+                content: `直播间 ${room?.title || room?.roomKey || ''} 已完成${action}。`,
+                type: 'system'
+            });
+        }
+
+        if (!queuedAudit) {
+            await writeAuditLog({
+                actorUserId: user?.id || null,
+                action: `live_room.${action}`,
+                targetType: 'live_room',
+                targetId: room?.roomKey || room?.id || '',
+                detail
+            });
+        }
     }
 
     async getLiveRoomRealtimeMetrics(liveRoomId, fallbackStatus = 'UPCOMING') {
@@ -291,6 +336,10 @@ class LiveRoomService {
         }
 
         await this.cacheConsistencyService?.invalidateLiveRoom(liveRoomId);
+        await this.publishWorkspaceSideEffects(user, room, 'update', {
+            liveRoomId,
+            updatedAt: new Date().toISOString()
+        });
 
         return this.getLiveRoom(liveRoomId, user);
     }
@@ -325,6 +374,10 @@ class LiveRoomService {
         });
 
         await this.cacheConsistencyService?.invalidateLiveRoom(room.roomKey);
+        await this.publishWorkspaceSideEffects(user, room, 'create', {
+            liveRoomId: room.roomKey,
+            updatedAt: new Date().toISOString()
+        });
 
         return serializeRoom(room, [], {
             onlineCount: 0,
